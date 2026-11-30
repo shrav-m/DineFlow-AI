@@ -1,8 +1,27 @@
+# Virtual environments and environment files
 .venv/
 venv/
+env/
 .env
+.env.*
+!.env.example
+
+# Python artifacts
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .pytest_cache/
+.coverage
+htmlcov/
+
+# Local application data
 *.db
+*.sqlite
+*.sqlite3
+data/
+
+# Editors and operating systems
 .vscode/
+.idea/
+.DS_Store
+Thumbs.db
