@@ -24,10 +24,10 @@ The project starts with reliable, deterministic restaurant operations and adds A
 - FastAPI and Streamlit (introduced in their respective milestones)
 - SQLite
 - Ollama
-- LangChain, LangGraph, LangFlow, and LangSmith
+- LangChain and ChatOllama (for the read-only customer assistant)
 - Pytest
 
-Dependencies are added only when a milestone needs them. The current menu-and-order milestone uses FastAPI, Streamlit, Uvicorn, and Pytest; AI libraries remain intentionally absent.
+Dependencies are added only when a milestone needs them. The current assistant milestone uses FastAPI, Streamlit, Uvicorn, Pytest, LangChain, and LangChain-Ollama.
 
 ## Repository layout
 
@@ -47,7 +47,7 @@ tests/      Automated tests (to be implemented)
    .\.venv\Scripts\Activate.ps1
    ```
 
-3. Copy the environment template when a later milestone needs configuration:
+3. Optionally copy the environment template as a reference for local configuration:
 
    ```powershell
    Copy-Item .env.example .env
@@ -68,6 +68,28 @@ tests/      Automated tests (to be implemented)
 
 ## Run the application
 
+### Start all local services (recommended)
+
+From the project root, start Ollama first, then run:
+
+```powershell
+.\start.ps1
+```
+
+The script checks Ollama on port 11434, verifies that ports 8000, 7860, and 8501 are free, loads `.env` for the FastAPI and Streamlit child processes, and starts FastAPI, LangFlow, and Streamlit with their explicit virtual-environment Python executables. It waits for `/health`, `/health_check`, and the Streamlit page before reporting success.
+
+LangFlow continues to use `.venv-langflow\Lib\site-packages\langflow\langflow.db`. The script does not create a replacement database or overwrite an existing authentication setting, and it never turns automatic login on. When no authentication setting exists, it runs LangFlow with automatic login disabled. If normal LangFlow authentication needs a password that is not already configured, it prompts with `Read-Host -AsSecureString`; the value is only passed to the LangFlow child process and is not written to logs or state files. It also sets `LANGFLOW_SSRF_ALLOWED_HOSTS=localhost,127.0.0.1` for that process.
+
+Stop only the processes started by `start.ps1` with:
+
+```powershell
+.\stop.ps1
+```
+
+Process IDs and their start times are tracked in the ignored `.dineflow-runtime\processes.json`. If a service port is already occupied, `start.ps1` exits rather than attaching to or replacing that process.
+
+### Start services manually
+
 Activate the virtual environment and set the source path in each PowerShell terminal:
 
 ```powershell
@@ -87,11 +109,31 @@ Start the Streamlit interface in a second terminal:
 streamlit run src/dineflow/streamlit_app.py
 ```
 
+The Customer Assistant and LangGraph Assistant require a locally running Ollama service and the configured model:
+
+```powershell
+ollama list
+ollama run llama3.2:3b
+```
+
+By default DineFlow uses `llama3.2:3b` at `http://localhost:11434`. Override `OLLAMA_MODEL` or `OLLAMA_BASE_URL` in your shell when needed. (The application does not load `.env` automatically.)
+
+The LangGraph Assistant stores checkpoints in `data/checkpoints.db` by default, so pending drafts can be resumed after a restart. Set `DINEFLOW_CHECKPOINT_DATABASE_PATH` to choose another local checkpoint file.
+
+The optional LangFlow Assistant calls a separately running local LangFlow server. Set `DINEFLOW_LANGFLOW_URL`, `DINEFLOW_LANGFLOW_FLOW_ID`, and `LANGFLOW_API_KEY`; LangFlow itself is not installed in this virtual environment.
+
 Run tests:
 
 ```powershell
 $env:PYTHONPATH = "src"
 pytest
+```
+
+Run the real local-model smoke test separately after starting Ollama:
+
+```powershell
+$env:DINEFLOW_RUN_OLLAMA_SMOKE = "1"
+pytest -m ollama
 ```
 
 All prices are integer minor currency units (for example, `1450` displays as `₹14.50`). Set `DINEFLOW_DATABASE_PATH` to use a different local SQLite path.
@@ -100,4 +142,4 @@ See [docs/intent.md](docs/intent.md), [docs/spec.md](docs/spec.md), and [docs/pl
 
 ## Status
 
-Project foundation and design are complete. Application business logic has not yet been implemented.
+Milestones 0–3 are complete: deterministic menu and order operations plus a read-only LangChain menu assistant. Later milestones remain out of scope.

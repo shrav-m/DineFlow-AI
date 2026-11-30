@@ -17,7 +17,7 @@ Each milestone should remain small, independently testable, and reviewable. Add 
 
 **Exit check:** isolated tests run against temporary SQLite databases.
 
-## Milestone 2 — Menu and order management (current)
+## Milestone 2 — Menu and order management (complete)
 
 - Implement deterministic menu-item create, list, update, activate, and deactivate services.
 - Implement confirmed orders for waiter, QR, and phone channels, deterministic totals, and status transitions.
@@ -25,40 +25,40 @@ Each milestone should remain small, independently testable, and reviewable. Add 
 
 **Exit check:** isolated tests cover menu validation, unavailable items, price calculation, confirmation gating, atomic order writes, and valid/invalid status transitions; the full menu-to-confirmed-order workflow works without AI.
 
-## Milestone 3 — Draft orders and explicit submission
+## Milestone 3 — LangChain restaurant assistant (complete)
 
-- Implement draft orders for waiter, QR, and phone sources plus guest/registered customer references.
-- Resolve items from canonical menu data, calculate line totals and order totals, and snapshot submitted prices.
-- Require an explicit confirmation action before atomic order submission.
+- Add a ChatOllama-backed LangChain assistant with read-only canonical menu tools.
+- Expose a bounded chat API and a Streamlit debug panel showing tool activity.
+- Test tool behavior deterministically and separately smoke-test the installed local model.
 
-**Exit check:** tests cover price calculation, invalid items/quantities, confirmation gating, transaction rollback, and source persistence.
+**Exit check:** the assistant can use local tools to answer menu questions without creating or changing records.
 
-## Milestone 4 — Deterministic order operations and interface
+## Milestone 4 — LangGraph workflow orchestration (complete)
 
-- Define valid order statuses and transitions.
-- Add narrow FastAPI endpoints and a Streamlit workflow for menu/order administration and customer ordering.
-- Add endpoint/service integration tests.
+- Add an explicit LangGraph workflow alongside the LangChain menu assistant.
+- Route menu questions to the existing assistant and order requests through deterministic draft validation.
+- Expose graph state, execution paths, and an unsubmitted draft through FastAPI and Streamlit.
 
-**Exit check:** the full menu-to-confirmed-order workflow is usable without AI.
+**Exit check:** menu answers and order drafts follow visible graph paths without creating database orders.
 
-## Milestone 5 — Reservations, inventory, and simulated payments
+## Milestone 5 — LangGraph human-in-the-loop (complete)
 
-- Implement each capability as a small deterministic service with its own schema changes and tests.
-- Specify inventory deduction and reservation conflict policies before implementing them.
+- Add process-local LangGraph checkpoints, thread isolation, interrupt/resume confirmation, and deterministic submission.
+- Revalidate drafts after approval so changed prices or availability cannot submit stale orders.
 
-**Exit check:** service-level tests cover validation and state transitions for each capability.
+**Exit check:** only explicitly approved, revalidated drafts create orders.
 
-## Milestone 6 — Analytics and feedback
+## Milestone 6 — Persistent checkpoints and conversational memory (complete)
 
 - Add stored feedback and simple query-based operational analytics.
 - Keep calculations deterministic and transparently sourced from SQLite records.
 
 **Exit check:** test fixtures yield predictable aggregates and feedback results.
 
-## Milestone 7 — AI customer assistant
+## Milestone 7 — AI-assisted order drafts
 
-- Add Ollama and LangChain only after the deterministic workflow is stable.
-- Build a constrained assistant that reads canonical data, gathers intent, and proposes validated drafts.
+- Extend the read-only assistant only after the deterministic workflow is stable.
+- Build a constrained assistant that gathers intent and proposes validated drafts through narrow deterministic tools.
 - Add LangGraph when explicit conversational state/workflow branching improves clarity.
 
 **Exit check:** adversarial tests demonstrate that the assistant cannot invent records or bypass confirmation.

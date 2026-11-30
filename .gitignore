@@ -5,6 +5,15 @@ env/
 .env
 .env.*
 !.env.example
+.venv-langflow/
+
+# Local runtime state, logs, backups, and databases
+.dineflow-runtime/
+logs/
+*.log
+*.pid
+*.pid.json
+backups/
 
 # Python artifacts
 __pycache__/

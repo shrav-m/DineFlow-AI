@@ -60,6 +60,16 @@ Order price snapshots preserve historical accuracy if menu prices later change. 
 - The model cannot set prices, override availability, fabricate records, directly execute SQL, or mark payments successful.
 - Trace AI inputs, tool calls, outputs, and evaluation cases only after credentials and data-handling expectations are defined.
 
+## Current assistant implementation
+
+The current assistant uses LangChain's `create_agent` with a local Ollama `ChatOllama` model. It has four read-only tools: available-menu retrieval, keyword search, category filtering, and maximum-budget filtering. Each tool opens the configured SQLite database and calls the existing available-menu service; the model has no SQL access or write-capable tools. `POST /chat` accepts no more than ten prior user/assistant turns and returns the response plus tool-call debug data.
+
+## Current LangGraph workflow
+
+`POST /graph/chat` uses an explicit LangGraph `StateGraph` without replacing the LangChain assistant. The graph classifies a request as a menu question, order request, or unsupported request. Menu questions reuse the read-only LangChain assistant. Order requests use structured LLM extraction only for requested names and quantities, then deterministically match exact names, validate availability and quantities, and calculate totals through the existing order service. The resulting draft is never persisted or submitted and always requires later explicit confirmation.
+
+The graph now keeps process-local `InMemorySaver` checkpoints keyed by a caller-provided thread ID. A draft with valid channel/table context pauses at a LangGraph interrupt and can be resumed only with the API's validated `approve` or `reject` decision. Approval revalidates items, availability, prices, totals, and ordering context before calling the deterministic order service. Changed prices create a fresh paused draft; unavailable items fail without a database write. `POST /graph/resume` and `GET /graph/state/{thread_id}` expose the workflow lifecycle.
+
 ## Acceptance criteria
 
 - The project can run deterministic menu and order tests without Ollama, LangChain, LangGraph, LangFlow, or LangSmith configured.
