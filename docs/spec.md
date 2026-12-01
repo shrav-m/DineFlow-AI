@@ -58,7 +58,7 @@ Order price snapshots preserve historical accuracy if menu prices later change. 
 - Proposed order lines must be matched against canonical item identifiers and revalidated by the order service.
 - The model can create or revise a draft only through validated tools; submission requires a separate explicit confirmation signal from the user.
 - The model cannot set prices, override availability, fabricate records, directly execute SQL, or mark payments successful.
-- Trace AI inputs, tool calls, outputs, and evaluation cases only after credentials and data-handling expectations are defined.
+- LangSmith tracing is optional and enabled only through its environment configuration. The LangChain, LangGraph, and LangFlow entry points create named traces with framework, session/thread, model (when known), duration, success/failure, and available tool-call metadata. Authentication headers, API keys, and passwords are excluded from custom trace inputs. LangFlow retains its own native tracing; the external API trace is not correlated with an internal LangFlow trace.
 
 ## Current assistant implementation
 
@@ -79,3 +79,12 @@ The graph now keeps process-local `InMemorySaver` checkpoints keyed by a caller-
 - All supported order sources persist the source value.
 - AI-assisted flows cannot bypass the deterministic validation or explicit-confirmation gate.
 - Each implemented behavior has focused Pytest coverage and corresponding documentation updates.
+
+## Known limitations
+
+- The local model's structured extraction is inconsistent.
+- The graph currently injects unnecessary conversational context into some model prompts.
+- A successful submitted order can retain a `running` workflow status in historical state.
+- Historical checkpoints can retain the order draft status after confirmation.
+- Crash-window idempotency for order submission is deferred.
+- Deterministic evaluation metrics verify explicit reference requirements only; semantic equivalence, recommendation quality, and tone require manual review.

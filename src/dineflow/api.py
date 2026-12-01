@@ -121,6 +121,7 @@ class LangFlowResponse(StrictModel):
     latency_ms: float
     raw: Any
     metadata: Any = None
+    langflow_run_id: str | None = None
 
 
 class GraphChatResponse(StrictModel):
@@ -240,10 +241,14 @@ def create_app(
         if assistant_instance is None:
             assistant_instance = RestaurantAssistant(path)
         try:
-            return assistant_instance.ask(
+            result = assistant_instance.ask(
                 payload.message,
                 [turn.model_dump() for turn in payload.history],
             )
+            # Request duration is trace-only metadata; the strict public response
+            # schema deliberately exposes just the established chat contract.
+            result.pop("request_duration_ms", None)
+            return result
         except AssistantError as error:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)) from error
 

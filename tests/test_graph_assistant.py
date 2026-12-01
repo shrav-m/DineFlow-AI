@@ -55,6 +55,7 @@ def test_menu_question_routes_to_existing_langchain_assistant(database_path):
     assert result["intent"] == "menu_question"
     assert result["execution_path"] == ["classify_intent", "answer_menu_question"]
     assert result["response"].startswith("Canonical menu answer")
+    assert result["request_duration_ms"] >= 0
 
 
 def test_valid_order_draft_uses_canonical_prices_and_creates_no_order(database_path, connection, menu_item):
@@ -68,6 +69,20 @@ def test_valid_order_draft_uses_canonical_prices_and_creates_no_order(database_p
     assert result["order_draft"]["confirmation_required"] is True
     assert result["order_draft"]["items"][0]["unit_price"] == 2100
     assert connection.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 0
+
+
+def test_explicit_order_fallback_extracts_available_items_without_model_extraction(database_path, menu_item):
+    graph = make_graph(database_path, "order_request", [])
+    result = graph.invoke("Order two Test Risottos", thread_id="fallback", ordering_channel="phone")
+    assert result["requested_items"] == [{"name": "Test Risotto", "quantity": 2}]
+    assert result["total_amount"] == 4200
+    assert result["submission_status"] == "awaiting_confirmation"
+
+
+def test_terminal_clarification_state_is_completed(database_path):
+    result = make_graph(database_path, "order_request", []).invoke("Order Test Risotto", thread_id="missing", ordering_channel="phone")
+    assert result["submission_status"] == "running"
+    assert result["workflow_status"] == "completed"
 
 
 def test_unknown_unavailable_and_invalid_quantity_request_clarification(database_path, connection, menu_item):

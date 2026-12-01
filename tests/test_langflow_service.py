@@ -10,12 +10,14 @@ def test_langflow_posts_expected_payload_and_extracts_text(monkeypatch):
     seen = {}
     def post(url, **kwargs):
         seen.update(url=url, **kwargs)
-        return httpx.Response(200, request=httpx.Request("POST", url), json={"outputs": [{"outputs": [{"results": {"message": {"text": "Hello"}}}]}]})
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"run_id": "flow-run-1", "outputs": [{"outputs": [{"results": {"message": {"text": "Hello"}}}]}]})
     monkeypatch.setattr("dineflow.langflow_service.httpx.post", post)
     result = LangFlowService(url="http://flow", flow_id="id", api_key="secret").chat("Hi", "session")
     assert result["response"] == "Hello"
     assert seen["headers"] == {"x-api-key": "secret"}
     assert seen["json"]["session_id"] == "session"
+    assert result["langflow_run_id"] == "flow-run-1"
+    assert result["latency_ms"] >= 0
 
 
 def test_langflow_handles_auth_and_malformed_response(monkeypatch):

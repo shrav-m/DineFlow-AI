@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import json
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 from langchain_ollama import ChatOllama
+from langsmith import get_current_run_tree, traceable
 
 from dineflow.assistant_tools import build_menu_tools
 
@@ -19,15 +21,22 @@ from dineflow.assistant_tools import build_menu_tools
 SYSTEM_PROMPT = """You are the DineFlow restaurant menu assistant.
 Help customers only with the currently available menu: dishes, descriptions, categories,
 recommendations based on available items, and prices. For every factual menu question,
-you must call one of the provided menu tools before answering. Treat tool results as the
-only source of truth. Never invent dishes, prices, availability, ingredients, dietary or
-allergen claims. If the tools return no matching items or do not include the requested
-information, say so clearly. Quote the `price_display` returned by tools verbatim; do not
-add or change a currency symbol. Politely decline requests about orders, payments,
-reservations, inventory, or any unrelated topic. You cannot create, change, or submit orders.
-Important budget rule: every item returned by get_menu_by_budget is already within the
-requested maximum. Do not label any returned item as over budget, exclude it, or recalculate
-whether it fits. Keep responses concise and customer-friendly."""
+call query_menu before answering and treat its results as the only source of truth. Never
+invent dishes, prices, availability, ingredients, dietary or allergen claims. If it returns
+no matches, say so clearly. Quote `price_display` verbatim; do not add or change currency.
+
+Populate query_menu deliberately: use query for an exact dish lookup or text search; use
+category for one of its exact categories; combine category and max_price for a budget
+recommendation; set max_price_inclusive=false for “under” or “less than”, and true for
+“at most” or “or less”. For the cheapest or most expensive matching item, use price_asc or
+price_desc with limit=1. Use availability=available unless the customer explicitly asks
+about unavailable items. Omit every unused optional argument; never pass the text "none"
+or an unsupported enum value. Examples are general patterns: a named dish uses query alone;
+the cheapest dessert uses category=Desserts, sort_by=price_asc, limit=1; desserts under a
+budget combine category, max_price, and max_price_inclusive=false.
+
+Politely decline requests about orders, payments, reservations, inventory, or unrelated
+topics. You cannot create, change, or submit orders. Keep responses concise and customer-friendly."""
 
 
 class AssistantError(RuntimeError):
@@ -55,8 +64,29 @@ class RestaurantAssistant:
             system_prompt=SYSTEM_PROMPT,
         )
 
-    def ask(self, message: str, history: Sequence[dict[str, str]] = ()) -> dict[str, Any]:
+    @traceable(
+        name="DineFlow-LangChain",
+        run_type="chain",
+        tags=["dineflow", "assistant", "langchain"],
+        metadata={"assistant_framework": "langchain"},
+        process_inputs=lambda inputs: {
+            "message": inputs.get("message"),
+            "history_turns": len(inputs.get("history", ())),
+        },
+        process_outputs=lambda output: {
+            "success": True,
+            "request_duration_ms": output.get("request_duration_ms"),
+            "tool_calls": output.get("executed_tools", []),
+        },
+    )
+    def ask(self, message: str, history: Sequence[dict[str, str]] = (), *, session_id: str | None = None) -> dict[str, Any]:
         """Invoke the agent with a bounded caller-provided conversation history."""
+        session_id = session_id or os.urandom(12).hex()
+        _add_trace_metadata({"session_id": session_id, "model_name": self.model_name})
+        started = time.perf_counter()
+        simple_response = _simple_response(message)
+        if simple_response is not None:
+            return {"response": simple_response, "executed_tools": [], "tool_results": [], "request_duration_ms": 0.0}
         messages: list[BaseMessage] = []
         for turn in history:
             content = turn["content"]
@@ -71,7 +101,16 @@ class RestaurantAssistant:
                 f"The local Ollama model '{self.model_name}' is unavailable or returned an invalid response. "
                 "Check that Ollama is running and the model is installed."
             ) from error
-        return _extract_response(result["messages"])
+        response = _extract_response(result["messages"])
+        response["request_duration_ms"] = round((time.perf_counter() - started) * 1000, 1)
+        return response
+
+
+def _add_trace_metadata(metadata: dict[str, Any]) -> None:
+    """Add safe runtime details only when a LangSmith run is active."""
+    run_tree = get_current_run_tree()
+    if run_tree is not None:
+        run_tree.add_metadata(metadata)
 
 
 def _extract_response(messages: Sequence[BaseMessage]) -> dict[str, Any]:
@@ -86,15 +125,17 @@ def _extract_response(messages: Sequence[BaseMessage]) -> dict[str, Any]:
                 assistant_text = str(message.content)
             for call in message.tool_calls:
                 calls[call["id"]] = {"name": call["name"], "arguments": call["args"]}
-                executed_tools.append(call["name"])
         elif isinstance(message, ToolMessage):
+            if _is_tool_validation_error(message.content):
+                continue
             call = calls.get(message.tool_call_id, {"name": message.name or "unknown", "arguments": {}})
             debug_tools.append({**call, "result": message.content})
+            executed_tools.append(call["name"])
     safe_response = _safe_tool_response(debug_tools)
     if safe_response:
         assistant_text = safe_response
-    if not assistant_text:
-        assistant_text = "I could not produce a response. Please try again."
+    if not assistant_text or _is_raw_json(assistant_text):
+        assistant_text = "Please ask about an available dish, category, price, or budget."
     return {"response": assistant_text, "executed_tools": executed_tools, "tool_results": debug_tools}
 
 
@@ -109,12 +150,12 @@ def _safe_tool_response(debug_tools: Sequence[dict[str, Any]]) -> str | None:
         except (TypeError, json.JSONDecodeError):
             return None
         if isinstance(parsed, dict) and "error" in parsed:
-            return str(parsed["error"])
+            return "Please provide valid menu filters, prices, and a result limit."
         if not isinstance(parsed, list):
             return None
         matching_items.extend(item for item in parsed if isinstance(item, dict))
     if not matching_items:
-        return "I could not find any matching available menu items."
+        return "I could not find any matching menu items."
     lines = ["Here are the available matching menu items:"]
     for item in matching_items:
         name = item.get("name", "Unnamed item")
@@ -123,3 +164,31 @@ def _safe_tool_response(debug_tools: Sequence[dict[str, Any]]) -> str | None:
         description = item.get("description", "")
         lines.append(f"- {name} ({category}) — {price}: {description}")
     return "\n".join(lines)
+
+
+def _simple_response(message: str) -> str | None:
+    """Handle unambiguous social and unsupported intents without model/tool noise."""
+    normalized = " ".join(message.casefold().split()).strip(".!?")
+    if normalized in {"hi", "hello", "hey", "good morning", "good afternoon", "good evening"}:
+        return "Hello. I can help with available dishes, categories, prices, and budgets."
+    if normalized in {"bye", "goodbye", "farewell", "thanks", "thank you"}:
+        return "Goodbye. Please come back when you would like to explore the menu."
+    if any(word in normalized.split() for word in {"order", "reservation", "payment", "inventory"}):
+        return "I can help with the current menu, but I cannot create orders, reservations, payments, or inventory changes."
+    return None
+
+
+def _is_raw_json(value: str) -> bool:
+    text = value.strip()
+    if not text.startswith(("{", "[")):
+        return False
+    try:
+        json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    return True
+
+
+def _is_tool_validation_error(value: object) -> bool:
+    """Keep framework validation details out of public assistant output/debug data."""
+    return isinstance(value, str) and value.startswith("Error invoking tool '")

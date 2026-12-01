@@ -70,6 +70,30 @@ Each milestone should remain small, independently testable, and reviewable. Add 
 
 **Exit check:** traces and evaluation results identify whether AI assistance is accurate and safe.
 
+## Milestone 9 — Complete LangSmith instrumentation (complete)
+
+- Add optional named LangSmith traces around LangChain, LangGraph, LangFlow, and the external LangFlow API request.
+- Capture safe runtime metadata and document the separate LangFlow native trace boundary.
+- Record known workflow and local-model limitations; evaluation work remains deferred.
+
+## Milestone 10 — Improve LangSmith evaluation framework (complete)
+
+- Revise the existing menu dataset in place with versioned deterministic references.
+- Add response validity, tool-selection, budget, behaviour, and all-applicable-check evaluation metrics.
+- Support separate LangChain and LangFlow API adapters without running a live experiment automatically.
+
+## Milestone 10 — LangGraph transactional evaluation (complete)
+
+- Add versioned order-workflow cases with isolated temporary SQLite restaurant and checkpoint databases.
+- Evaluate extraction, confirmation, deterministic totals, menu-change revalidation, side effects, and duplicate submission prevention.
+- Keep live Ollama/LangSmith execution opt-in and sequential.
+
+## Final evaluation-driven improvement cycle (complete)
+
+- Diagnose failed experiment harness runs separately from deterministic application behavior.
+- Improve local menu-tool contracts, safe customer-facing fallback responses, and explicit-order graph extraction reliability.
+- Record LangFlow visual-editor changes separately from repository code and preserve all evaluation references.
+
 ## Deferred decisions
 
 - Authentication approach for the single administrator and registered customers.

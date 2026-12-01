@@ -6,7 +6,9 @@ import operator
 import os
 import re
 import sqlite3
+import time
 from collections.abc import Callable, Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -16,6 +18,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
+from langsmith import get_current_run_tree, traceable
 from pydantic import BaseModel, Field, ValidationError as PydanticValidationError
 
 from dineflow.assistant_service import AssistantError, RestaurantAssistant
@@ -65,6 +68,18 @@ class OrderItemExtraction(BaseModel):
 
 class GraphAssistantError(RuntimeError):
     """Raised when an unexpected graph execution error escapes a node."""
+
+
+def _trace_graph_output(output: Any) -> dict[str, Any]:
+    """Keep LangSmith serialization safe when a graph call fails before output."""
+    if not isinstance(output, dict):
+        return {"success": False}
+    return {
+        "success": True,
+        "request_duration_ms": output.get("request_duration_ms"),
+        "workflow_status": output.get("workflow_status"),
+        "execution_path": output.get("execution_path", []),
+    }
 
 
 class RestaurantGraphAssistant:
@@ -152,6 +167,18 @@ class RestaurantGraphAssistant:
         workflow.add_edge("handle_unsupported_request", END)
         return workflow.compile(checkpointer=self.checkpointer)
 
+    @traceable(
+        name="DineFlow-LangGraph",
+        run_type="chain",
+        tags=["dineflow", "assistant", "langgraph"],
+        metadata={"assistant_framework": "langgraph"},
+        process_inputs=lambda inputs: {
+            "message": inputs.get("message"),
+            "history_turns": len(inputs.get("history", ())),
+            "thread_id": inputs.get("thread_id"),
+        },
+        process_outputs=_trace_graph_output,
+    )
     def invoke(
         self,
         message: str,
@@ -163,6 +190,8 @@ class RestaurantGraphAssistant:
     ) -> RestaurantState:
         """Start one independent workflow; an awaiting thread must be resumed, not restarted."""
         thread_id = thread_id or os.urandom(12).hex()
+        _add_trace_metadata({"thread_id": thread_id, "model_name": self.model_name})
+        started = time.perf_counter()
         existing = self._thread_exists(thread_id)
         if existing and self._snapshot(thread_id).next:
             raise GraphAssistantError("This workflow already exists and is awaiting confirmation. Resume it before sending a new message.")
@@ -183,20 +212,34 @@ class RestaurantGraphAssistant:
                 "requested_items": [], "validated_items": [], "invalid_items": [],
                 "order_draft": None, "total_amount": 0, "order_id": None,
             }, self._config(thread_id))
-            return self.get_state(thread_id)
+            state = self.get_state(thread_id)
+            state["request_duration_ms"] = round((time.perf_counter() - started) * 1000, 1)
+            return state
         except Exception as error:
             raise GraphAssistantError("The LangGraph assistant could not complete this request.") from error
 
+    @traceable(
+        name="DineFlow-LangGraph Resume",
+        run_type="chain",
+        tags=["dineflow", "assistant", "langgraph", "resume"],
+        metadata={"assistant_framework": "langgraph"},
+        process_inputs=lambda inputs: {"thread_id": inputs.get("thread_id"), "decision": inputs.get("decision")},
+        process_outputs=_trace_graph_output,
+    )
     def resume(self, thread_id: str, decision: str) -> RestaurantState:
         """Resume a paused confirmation using LangGraph's Command API."""
         if decision not in {"approve", "reject"}:
             raise GraphAssistantError("Approval decision must be 'approve' or 'reject'.")
+        _add_trace_metadata({"thread_id": thread_id, "model_name": self.model_name})
+        started = time.perf_counter()
         snapshot = self._snapshot(thread_id)
         if not snapshot.next:
             raise GraphAssistantError("This workflow is already complete and cannot be confirmed again.")
         try:
             self.graph.invoke(Command(resume=decision), self._config(thread_id))
-            return self.get_state(thread_id)
+            state = self.get_state(thread_id)
+            state["request_duration_ms"] = round((time.perf_counter() - started) * 1000, 1)
+            return state
         except Exception as error:
             raise GraphAssistantError("The LangGraph workflow could not resume this confirmation.") from error
 
@@ -213,6 +256,8 @@ class RestaurantGraphAssistant:
             state["workflow_status"] = "completed"
         elif state.get("submission_status") == "failed":
             state["workflow_status"] = "failed"
+        elif not snapshot.next:
+            state["workflow_status"] = "completed"
         else:
             state["workflow_status"] = state.get("submission_status", "completed")
         return state  # type: ignore[return-value]
@@ -264,6 +309,8 @@ class RestaurantGraphAssistant:
         return self.graph.get_graph().draw_mermaid()
 
     def classify_intent(self, state: RestaurantState) -> dict[str, Any]:
+        if re.search(r"\b(?:order|add)\b", state["user_message"], flags=re.IGNORECASE):
+            return {"intent": "order_request", "execution_path": ["classify_intent"]}
         try:
             structured = self.model.with_structured_output(IntentDecision)
             decision = self._as_model(IntentDecision, structured.invoke([
@@ -295,6 +342,11 @@ class RestaurantGraphAssistant:
             if not contextual:
                 return {"requested_items": [], "errors": ["Please name the exact dish you mean."], "execution_path": ["extract_order_items"]}
             return {"requested_items": contextual, "errors": [], "execution_path": ["extract_order_items"]}
+        available_menu = self._available_menu_items()
+        fallback = self._fallback_requested_items(state["user_message"], available_menu)
+        if fallback is not None:
+            errors = [] if fallback else ["Please name at least one menu item and its quantity."]
+            return {"requested_items": fallback, "errors": errors, "execution_path": ["extract_order_items"]}
         try:
             structured = self.model.with_structured_output(OrderItemExtraction)
             extracted = self._as_model(OrderItemExtraction, structured.invoke([
@@ -320,7 +372,7 @@ class RestaurantGraphAssistant:
         requested = state.get("requested_items", [])
         if not requested:
             return {"invalid_items": [], "execution_path": ["validate_order_items"]}
-        with get_connection(self.database_path) as connection:
+        with closing(get_connection(self.database_path)) as connection:
             by_name = {item["name"].casefold(): item for item in get_all_menu_items(connection)}
             valid_requests: list[dict[str, int]] = []
             invalid: list[dict[str, str]] = []
@@ -407,7 +459,7 @@ class RestaurantGraphAssistant:
                 {"menu_item_id": item["menu_item_id"], "quantity": item["quantity"]}
                 for item in state.get("validated_items", [])
             ]
-            with get_connection(self.database_path) as connection:
+            with closing(get_connection(self.database_path)) as connection:
                 current_items = validate_selected_menu_items(connection, requested)
                 current_total = calculate_order_total(current_items)
                 old_items = state.get("validated_items", [])
@@ -501,6 +553,43 @@ class RestaurantGraphAssistant:
     def _history_text(state: RestaurantState) -> str:
         return " | ".join(turn["content"] for turn in state.get("conversation_messages", [])[-6:])
 
+    def _available_menu_items(self) -> list[dict[str, Any]]:
+        with closing(get_connection(self.database_path)) as connection:
+            return [item for item in get_all_menu_items(connection) if item["is_available"]]
+
+    @staticmethod
+    def _fallback_requested_items(message: str, items: Sequence[dict[str, Any]]) -> list[dict[str, Any]] | None:
+        """Parse only explicit quantity + exact menu-name phrases before asking the model."""
+        quantities = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+        normalized = message.casefold()
+        found: list[dict[str, Any]] = []
+        for item in items:
+            name = str(item["name"])
+            match = re.search(rf"\b(?P<quantity>\d+|{'|'.join(quantities)})\s+(?:of\s+)?(?:the\s+)?{re.escape(name.casefold())}s?\b", normalized)
+            if match:
+                raw_quantity = match.group("quantity")
+                quantity = int(raw_quantity) if raw_quantity.isdigit() else quantities[raw_quantity]
+                found.append({"name": name, "quantity": quantity})
+        if found:
+            return found
+        direct = re.fullmatch(r"\s*(?:please\s+)?(?:order|add)\s+(?P<quantity>\d+|zero|one|two|three|four|five)\s+(?P<name>[^.!?]+)[.!?]?\s*", normalized)
+        if direct:
+            raw_quantity = direct.group("quantity")
+            quantity = int(raw_quantity) if raw_quantity.isdigit() else quantities[raw_quantity]
+            requested_name = direct.group("name").strip()
+            canonical = next(
+                (str(item["name"]) for item in items if requested_name in {str(item["name"]).casefold(), f"{str(item['name']).casefold()}s"}),
+                None,
+            )
+            if canonical is not None:
+                return [{"name": canonical, "quantity": quantity}]
+            if len(requested_name.split()) > 1:
+                return [{"name": requested_name.title(), "quantity": quantity}]
+            return None
+        if any(re.search(rf"\b{re.escape(str(item['name']).casefold())}s?\b", normalized) for item in items):
+            return []
+        return None
+
     @staticmethod
     def _resolve_reference(state: RestaurantState) -> list[dict[str, Any]] | None:
         message = state["user_message"].casefold()
@@ -527,3 +616,10 @@ def invoke_restaurant_graph(
 ) -> RestaurantState:
     """Small reusable entry point for API/UI callers that do not retain an instance."""
     return RestaurantGraphAssistant(database_path).invoke(message, history)
+
+
+def _add_trace_metadata(metadata: dict[str, Any]) -> None:
+    """Add safe runtime details only when a LangSmith run is active."""
+    run_tree = get_current_run_tree()
+    if run_tree is not None:
+        run_tree.add_metadata(metadata)

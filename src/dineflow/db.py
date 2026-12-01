@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 
@@ -50,5 +51,5 @@ def get_connection(database_path: str | Path) -> sqlite3.Connection:
 def initialize_database(database_path: str | Path) -> None:
     """Create the small, idempotent initial schema."""
     Path(database_path).parent.mkdir(parents=True, exist_ok=True)
-    with get_connection(database_path) as connection:
+    with closing(get_connection(database_path)) as connection:
         connection.executescript(SCHEMA)

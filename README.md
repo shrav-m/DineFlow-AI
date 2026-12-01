@@ -122,6 +122,8 @@ The LangGraph Assistant stores checkpoints in `data/checkpoints.db` by default, 
 
 The optional LangFlow Assistant calls a separately running local LangFlow server. Set `DINEFLOW_LANGFLOW_URL`, `DINEFLOW_LANGFLOW_FLOW_ID`, and `LANGFLOW_API_KEY`; LangFlow itself is not installed in this virtual environment.
 
+LangSmith tracing is optional. Set `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, and optionally `LANGSMITH_PROJECT` to record assistant traces; leave tracing false or unset to run normally without it. See [the LangSmith learning note](docs/learning/langsmith.md) for trace names, safe metadata, and limitations.
+
 Run tests:
 
 ```powershell

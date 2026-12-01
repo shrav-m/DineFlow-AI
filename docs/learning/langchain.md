@@ -52,20 +52,18 @@ Tools are created in `assistant_tools.py`. The `@tool` decorator turns a typed P
 
 ```python
 @tool
-def get_menu_by_budget(
-    maximum_price: Annotated[str, "Maximum displayed price, for example '25.50'."],
+def query_menu(
+    category: Category | None = None,
+    max_price: str | None = None,
+    sort_by: SortBy = "name",
+    limit: int | None = None,
 ) -> str:
-    """Get currently available dishes at or below a maximum displayed price."""
+    """Filter canonical menu data before sorting and limiting it."""
 ```
 
-The string price is converted with `Decimal` to integer minor units. Values with more than two decimal places are rejected instead of rounded. Every tool calls `get_available_menu_items`, so unavailable dishes cannot appear in the assistant's results.
+String prices are converted with `Decimal` to integer minor units. Values with more than two decimal places are rejected instead of rounded. `query_menu` has constrained category, availability, and sorting fields; it filters before sorting or applying its bounded limit. It defaults to available items, but can explicitly query unavailable or all items for a customer question. `max_price_inclusive=false` represents strict “under” boundaries.
 
-The four tools are:
-
-- `get_available_menu`
-- `search_menu`
-- `get_menu_by_category`
-- `get_menu_by_budget`
+The LangChain agent has one read-only retrieval tool: `query_menu`. It supports an optional text query, category, minimum/maximum price, availability, price/name sort, and limit. This avoids asking the local model to select between overlapping search, category, and budget tools.
 
 Tools return canonical menu JSON containing price strings, `price_display`, and integer `price_minor` values. They do not receive a write-capable database connection and no order tools are registered.
 
@@ -80,7 +78,7 @@ result = self.agent.invoke(
 )
 ```
 
-For a dessert question, the model can select `get_menu_by_category` with `{"category": "Desserts"}`. LangChain executes that tool, adds a `ToolMessage` with its canonical result, then lets the model compose the final customer-facing answer. The service walks the returned messages to expose tool names, arguments, and results for the API and Streamlit debug panel.
+For a dessert under a budget, the model can select `query_menu` with `{"category": "Desserts", "max_price": "9", "max_price_inclusive": false}`. LangChain executes that tool, adds a `ToolMessage` with its canonical result, then lets the model compose the final customer-facing answer. The service walks the returned messages to expose tool names, arguments, and results for the API and Streamlit debug panel.
 
 ## Conversation history
 
