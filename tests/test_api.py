@@ -20,6 +20,22 @@ def test_health_and_menu_endpoints(database_path):
     assert client.get("/menu/999").status_code == 404
 
 
+def test_static_menu_query_route_precedes_and_dispatches_separately_from_item_route(database_path):
+    app = create_app(database_path)
+    client = TestClient(app)
+    item = client.post("/menu", json={
+        "name": "Route Tart", "description": "Route test", "category": "Desserts", "price": 800,
+    }).json()
+    menu_paths = [route.path for route in app.routes if route.path in {"/menu/query", "/menu/{item_id}"}]
+    assert menu_paths.index("/menu/query") < menu_paths.index("/menu/{item_id}")
+    query_response = client.get("/menu/query", params={"query": "Route Tart"})
+    item_response = client.get(f"/menu/{item['id']}")
+    assert query_response.status_code == 200
+    assert query_response.json()[0]["id"] == item["id"]
+    assert item_response.status_code == 200
+    assert item_response.json()["id"] == item["id"]
+
+
 def test_order_endpoints_validate_confirmation_and_status(database_path):
     client = TestClient(create_app(database_path))
     item = client.post("/menu", json={

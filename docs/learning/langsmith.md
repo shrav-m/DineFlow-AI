@@ -38,7 +38,7 @@ The custom LangFlow request input deliberately includes only the URL, flow ID, a
 
 ## Deterministic evaluation
 
-The `DineFlow-Menu-Evaluation` dataset is revised in place by `evaluations/create_dataset.py`. Revision `2026-12-01-langchain-query-menu-v2` is stored on each LangSmith example as `dataset_revision`; the script updates matching questions and adds only missing ones, so it does not duplicate examples or alter the baseline experiment `DineFlow-LangChain-5038ad65`. Its LangChain factual-menu references now expect `query_menu`, replacing the previous overlapping `search_menu`, category, and budget tool names. This records an implementation-interface change, not a relaxed correctness requirement: required items, prices, budget constraints, and tool use remain unchanged.
+The `DineFlow-Menu-Evaluation` dataset is revised in place by `evaluations/create_dataset.py`. Revision `2026-12-02-tool-contract-v5` is stored on each LangSmith example as `dataset_revision`; the script updates matching questions and adds only missing ones, so it does not duplicate examples or alter prior experiments. Each factual-menu reference records the same `query_menu` semantic contract for LangChain and LangFlow. Tool selection verifies a recorded execution and required arguments, normalizing only canonical boolean/integer strings and the documented `query_menu` availability default; incorrect availability, categories, price boundaries, sorting, and limits fail.
 
 Run a live experiment only after the local services and LangSmith credentials are configured:
 

@@ -65,15 +65,14 @@ def tool_usage_accuracy(outputs: dict[str, Any], reference_outputs: dict[str, An
 
 
 def tool_selection_accuracy(outputs: dict[str, Any], reference_outputs: dict[str, Any]) -> dict[str, Any]:
-    expected = reference_outputs.get("expected_tools")
-    if expected is None and reference_outputs.get("expected_tool"):
-        expected = [reference_outputs["expected_tool"]]
-    if not expected:
+    expected_calls = _expected_tool_calls(outputs, reference_outputs)
+    if expected_calls is None:
         return _not_applicable("tool_selection_accuracy")
-    expected_names = {str(tool) for tool in expected}
-    selected = set(_tool_names(outputs))
-    correct = bool(selected & expected_names)
-    return _result("tool_selection_accuracy", correct, f"Expected one of {sorted(expected_names)}, observed {sorted(selected)}." if not correct else None)
+    actual_calls = _tool_calls(outputs)
+    unmatched = [expected for expected in expected_calls if not any(_tool_call_matches(actual, expected) for actual in actual_calls)]
+    if not unmatched:
+        return _result("tool_selection_accuracy", True)
+    return _result("tool_selection_accuracy", False, f"Expected executed calls {expected_calls}, observed {actual_calls}; unmatched {unmatched}.")
 
 
 def budget_compliance(outputs: dict[str, Any], reference_outputs: dict[str, Any]) -> dict[str, Any]:
@@ -126,10 +125,102 @@ def overall_pass(outputs: dict[str, Any], reference_outputs: dict[str, Any]) -> 
 
 
 def _tool_names(outputs: dict[str, Any]) -> list[str]:
+    return [call["name"] for call in _tool_calls(outputs)]
+
+
+def _tool_calls(outputs: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalize only recorded executions; never infer a call from an answer."""
     calls = outputs.get("tool_calls", outputs.get("tools", []))
     if not isinstance(calls, list):
         return []
-    return [call.get("name") if isinstance(call, dict) else str(call) for call in calls if call]
+    normalized: list[dict[str, Any]] = []
+    for call in calls:
+        if isinstance(call, str) and call:
+            normalized.append({"name": call, "arguments": None})
+        elif isinstance(call, dict) and isinstance(call.get("name"), str) and call["name"]:
+            name = call["name"]
+            arguments = call.get("arguments", call.get("args", call.get("input")))
+            normalized.append({"name": name, "arguments": _normalize_tool_arguments(name, arguments)})
+    return normalized
+
+
+def _normalize_tool_arguments(name: str, arguments: Any) -> Any:
+    """Normalize only lexical values that the query_menu schema accepts equivalently.
+
+    LangChain records the model's pre-validation tool-call payload.  The query tool's
+    typed schema then accepts canonical boolean and integer strings before executing it.
+    Preserve all other values verbatim so malformed categories, prices, and filters
+    continue to fail the strict contract comparison.
+    """
+    if name != "query_menu" or not isinstance(arguments, dict):
+        return arguments
+    normalized = dict(arguments)
+    # LangFlow's optional text inputs are represented as empty strings (and older
+    # traces can use null/"null").  The component omits those values before it
+    # calls the API, so removing only those representations preserves execution
+    # semantics without accepting a real filter value.
+    for key in ("query", "category", "min_price", "max_price", "sort_by", "limit"):
+        value = normalized.get(key)
+        if value is None or (isinstance(value, str) and (not value.strip() or value.casefold() == "null")):
+            normalized.pop(key, None)
+    # The tool schema's default is part of the executed call semantics.  Record it
+    # explicitly so contracts can require the available-menu safety boundary.
+    normalized.setdefault("availability", "available")
+    inclusive = normalized.get("max_price_inclusive")
+    if isinstance(inclusive, str):
+        parsed_boolean = {"true": True, "false": False}.get(inclusive.casefold())
+        if parsed_boolean is not None:
+            normalized["max_price_inclusive"] = parsed_boolean
+    limit = normalized.get("limit")
+    if isinstance(limit, str) and re.fullmatch(r"(?:0|[1-9]\d*)", limit):
+        normalized["limit"] = int(limit)
+    # The boundary flag has no effect unless a maximum price is supplied.
+    if "max_price" not in normalized:
+        normalized.pop("max_price_inclusive", None)
+    return normalized
+
+
+def _expected_tool_calls(outputs: dict[str, Any], reference_outputs: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Select a framework-specific contract, retaining legacy flat references."""
+    by_assistant = reference_outputs.get("expected_tool_calls_by_assistant")
+    assistant = outputs.get("assistant")
+    if isinstance(by_assistant, dict) and isinstance(assistant, str):
+        expected = by_assistant.get(assistant)
+        return [call for call in expected if isinstance(call, dict)] if isinstance(expected, list) else None
+    expected = reference_outputs.get("expected_tool_calls")
+    if isinstance(expected, list):
+        return [call for call in expected if isinstance(call, dict)]
+    legacy = reference_outputs.get("expected_tools")
+    if legacy is None and reference_outputs.get("expected_tool"):
+        legacy = [reference_outputs["expected_tool"]]
+    return [{"name": str(name)} for name in legacy] if isinstance(legacy, list) and legacy else None
+
+
+def _tool_call_matches(actual: dict[str, Any], expected: dict[str, Any]) -> bool:
+    if actual["name"] != expected.get("name"):
+        return False
+    required_arguments = expected.get("arguments")
+    if required_arguments is None:
+        return True
+    actual_arguments = actual.get("arguments")
+    if not isinstance(required_arguments, dict) or not isinstance(actual_arguments, dict):
+        return False
+    expected_arguments = _normalize_tool_arguments(actual["name"], required_arguments)
+    actual_arguments = _normalize_tool_arguments(actual["name"], actual_arguments)
+    return (
+        set(actual_arguments) == set(expected_arguments)
+        and all(_argument_values_match(actual_arguments[key], value) for key, value in expected_arguments.items())
+    )
+
+
+def _argument_values_match(actual: Any, expected: Any) -> bool:
+    if isinstance(actual, str) and isinstance(expected, str):
+        return _normalized(actual) == _normalized(expected)
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return actual is expected
+    if isinstance(actual, (int, float, Decimal)) and isinstance(expected, (int, float, Decimal)):
+        return _decimal(actual) == _decimal(expected)
+    return actual == expected
 
 
 def _answer(outputs: dict[str, Any]) -> str:

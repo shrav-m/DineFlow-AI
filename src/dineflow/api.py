@@ -17,6 +17,7 @@ from dineflow.db import get_connection, initialize_database
 from dineflow.errors import ConfirmationRequiredError, NotFoundError, ValidationError
 from dineflow.graph_service import GraphAssistantError, RestaurantGraphAssistant
 from dineflow.langflow_service import LangFlowError, LangFlowService
+from dineflow.menu_query import Availability, Category, MenuQueryError, SortBy, query_menu_items
 from dineflow.menu_service import add_menu_item, get_all_menu_items, get_menu_item, update_menu_item
 from dineflow.order_service import create_order, get_all_orders, get_order, update_order_status
 
@@ -48,6 +49,17 @@ class MenuResponse(StrictModel):
     category: str
     price: int
     is_available: bool
+
+
+class MenuQueryResponse(StrictModel):
+    id: int
+    name: str
+    description: str
+    category: str
+    is_available: bool
+    price: str
+    price_display: str
+    price_minor: int
 
 
 class OrderLineCreate(StrictModel):
@@ -180,6 +192,28 @@ def create_app(
     @app.get("/menu", response_model=list[MenuResponse])
     def list_menu(db: sqlite3.Connection = Depends(connection)) -> list[dict]:
         return get_all_menu_items(db)
+
+    @app.get("/menu/query", response_model=list[MenuQueryResponse])
+    def query_menu(
+        query: str | None = None,
+        category: Category | None = None,
+        min_price: str | None = None,
+        max_price: str | None = None,
+        max_price_inclusive: bool = True,
+        availability: Availability = "available",
+        sort_by: SortBy = "name",
+        limit: int | None = None,
+        db: sqlite3.Connection = Depends(connection),
+    ) -> list[dict]:
+        """Expose the canonical deterministic menu-query contract for read-only clients."""
+        try:
+            return query_menu_items(
+                get_all_menu_items(db), query=query, category=category, min_price=min_price,
+                max_price=max_price, max_price_inclusive=max_price_inclusive,
+                availability=availability, sort_by=sort_by, limit=limit,
+            )
+        except MenuQueryError as error:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
 
     @app.get("/menu/{item_id}", response_model=MenuResponse)
     def read_menu_item(item_id: int, db: sqlite3.Connection = Depends(connection)) -> dict:
