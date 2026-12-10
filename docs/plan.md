@@ -94,6 +94,21 @@ Each milestone should remain small, independently testable, and reviewable. Add 
 - Improve local menu-tool contracts, safe customer-facing fallback responses, and explicit-order graph extraction reliability.
 - Record LangFlow visual-editor changes separately from repository code and preserve all evaluation references.
 
+## Milestone 11 â€” Parisian frontend replacement (in progress)
+
+- Add a local Next.js/TypeScript frontend with centralized French-café design tokens and responsive public, ordering, concierge, administration, and developer/demo routes.
+- Proxy typed browser requests to the existing FastAPI application; preserve Streamlit and avoid widening backend authority.
+- Keep live menu availability and prices canonical, require explicit order confirmation, and surface LangGraph approval only through its existing API workflow.
+
+**Exit check:** frontend build and focused client tests pass, existing Python regression tests remain green, and local startup documentation is accurate.
+
+### UX enhancement pass
+
+- **Discovery journey:** arrive at the landing page, browse live dishes, search or choose a category, inspect a dish, and add it without changing pages.
+- **Order journey:** retain selected items during navigation, review the persistent bill, provide channel/table context, then explicitly confirm once for deterministic backend submission.
+- **Concierge journey:** open the contextual panel from any customer-facing page, receive menu-grounded information, recover from an unavailable assistant, or reset the conversation.
+- **Service journey:** search/filter the order ledger, change only to a permitted status, and receive the backend result before the refreshed list is shown.
+
 ## Deferred decisions
 
 - Authentication approach for the single administrator and registered customers.

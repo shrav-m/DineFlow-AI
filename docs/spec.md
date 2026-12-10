@@ -20,6 +20,8 @@ Validated, narrow service tools only
 
 Streamlit provides the administrative and customer-facing learning UI. FastAPI exposes the same application services for QR, staff, or future clients. Neither interface owns business rules. AI components are optional callers of validated application-service tools, never alternate sources of truth.
 
+The optional `frontend/` Next.js client is a presentation layer alongside Streamlit. It reaches FastAPI through a server-side local proxy configured by `DINEFLOW_API_URL`; it contains no backend credentials, canonical menu data, price calculation authority, or order-state authority. Streamlit remains operational during its rollout.
+
 ## Functional requirements
 
 1. Menu management: an administrator can create, list, update, activate, and deactivate menu items with a deterministic price and availability state.

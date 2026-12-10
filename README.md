@@ -142,6 +142,19 @@ All prices are integer minor currency units (for example, `1450` displays as `â‚
 
 See [docs/intent.md](docs/intent.md), [docs/spec.md](docs/spec.md), and [docs/plan.md](docs/plan.md) for the current design.
 
+## Replacement web frontend
+
+The existing Streamlit interface remains available while the Next.js frontend is introduced. Start FastAPI first, then in another terminal:
+
+```powershell
+Set-Location frontend
+Copy-Item .env.example .env.local
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. The frontend proxies browser requests to FastAPI through its own `/api/dineflow` route. `DINEFLOW_API_URL` in `frontend/.env.local` defaults to `http://127.0.0.1:8000`; do not place API keys in `NEXT_PUBLIC_*` variables.
+
 ## Status
 
 Milestones 0â€“3 are complete: deterministic menu and order operations plus a read-only LangChain menu assistant. Later milestones remain out of scope.

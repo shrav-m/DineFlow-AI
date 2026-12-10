@@ -1,0 +1,4 @@
+import Link from "next/link";
+import { MenuBrowser } from "@/components/menu-browser";
+
+export default function Home() { return <main className="shell page"><section className="hero"><div><p className="eyebrow">Maison DineFlow · Est. in conversation</p><h1>A Taste of<br />Timeless Elegance.</h1><p className="lead">Discover our carefully curated menu, one delightful conversation at a time.</p><div className="actions" style={{ gap: ".75rem", flexWrap: "wrap" }}><Link className="button" href="/menu">Explore the Menu</Link><Link className="button secondary" href="/concierge">Speak with Our Concierge</Link></div></div><div className="hero-art" aria-label="A candlelit café table" /></section><section className="section"><p className="eyebrow">À la carte</p><h2>Considered selections</h2><p className="lead">A small glimpse of the live menu. Availability and price are always drawn from the restaurant ledger.</p><MenuBrowser compact /></section></main>; }
