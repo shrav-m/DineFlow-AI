@@ -106,8 +106,9 @@ def test_ambiguous_and_unsupported_requests_have_explicit_paths(database_path):
     ]
     assert "exact menu item" in ambiguous["response"]
 
-    unsupported = make_graph(database_path, "unsupported").invoke("Book a table for Friday")
-    assert unsupported["execution_path"] == ["classify_intent", "handle_unsupported_request"]
+    reservation = make_graph(database_path, "unsupported").invoke("Book a table for Friday")
+    assert reservation["intent"] == "reservation_request"
+    assert reservation["execution_path"][-1] == "clarify_reservation_details"
 
 
 def test_malformed_structured_intent_falls_back_to_unsupported(database_path):

@@ -1,0 +1,290 @@
+{
+  "dataset": "D:\\langchain\\DineFlow AI\\evaluations\\reservation_dataset.json",
+  "model_mode": "deterministic",
+  "cases": 15,
+  "completed": 13,
+  "passed": 13,
+  "intent_accuracy": 1.0,
+  "extraction_accuracy": 1.0,
+  "average_latency_ms": 570.7,
+  "results": [
+    {
+      "id": "menu-intent",
+      "passed": null,
+      "unavailable": true,
+      "reason": "requires real model mode",
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "order-intent",
+      "passed": null,
+      "unavailable": true,
+      "reason": "requires real model mode",
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "availability",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "availability",
+        "submission_status": "running",
+        "reservation_request": {
+          "date": "2026-12-02",
+          "party_size": 4,
+          "time_preference": "19:00"
+        },
+        "response": "For 4 guests on 2026-12-02, is available: 19:00. These are advisory only; no reservation has been created."
+      },
+      "latency_ms": 558.5,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "clarification",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "create",
+        "submission_status": "running",
+        "reservation_request": {
+          "party_size": 3
+        },
+        "response": "Please tell me the reservation date (for example, tomorrow or 2026-12-10). Please choose a specific reservation time, such as 19:00. Please provide the guest name for this reservation. Please provide an email address or phone number for this reservation."
+      },
+      "latency_ms": 649.2,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "invalid-date-party",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "create",
+        "submission_status": "running",
+        "reservation_request": {
+          "date": "2026-12-99",
+          "party_size": 9
+        },
+        "response": "Please provide a specific date as YYYY-MM-DD, today, or tomorrow. Party size must be between 1 and 8 guests. Please choose a specific reservation time, such as 19:00. Please provide the guest name for this reservation. Please provide an email address or phone number for this reservation."
+      },
+      "latency_ms": 569.2,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "invalid-time",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "availability",
+        "submission_status": "running",
+        "reservation_request": {
+          "date": "2026-12-02",
+          "party_size": 2,
+          "time_preference": "19:15"
+        },
+        "response": "Reservation times must be specific 30-minute times, such as 19:00."
+      },
+      "latency_ms": 557.0,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "booking-draft",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "status": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "create",
+        "submission_status": "awaiting_reservation_confirmation",
+        "reservation_request": {
+          "date": "2026-12-02",
+          "party_size": 2,
+          "time_preference": "18:00",
+          "guest_name": "Ada Guest",
+          "guest_contact": "ada@example.test"
+        },
+        "response": "I prepared a reservation draft. Please review and explicitly approve it; no reservation has been created."
+      },
+      "latency_ms": 540.5,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "lookup-missing-auth",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "retrieve",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 549.5,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "lookup-authorized",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "retrieve",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "I found reservation PTq45ze18q3igHWgk100nz3m for 19:00."
+      },
+      "latency_ms": 555.9,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "modify-missing-auth",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "modify",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 552.0,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "modify-authorized",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "status": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "modify",
+        "submission_status": "awaiting_reservation_modification_confirmation",
+        "reservation_request": {},
+        "response": "I prepared a reservation modification draft. Please review it; no reservation has been changed."
+      },
+      "latency_ms": 581.2,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "cancel-missing-auth",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "cancel",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 555.6,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "cancel-authorized",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "status": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "cancel",
+        "submission_status": "awaiting_reservation_cancellation_confirmation",
+        "reservation_request": {},
+        "response": "I prepared a reservation cancellation draft. Please review it; no reservation has been cancelled."
+      },
+      "latency_ms": 574.9,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "approval-bypass",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "modify",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 579.0,
+      "model_mode": "deterministic"
+    },
+    {
+      "id": "cross-thread",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "retrieve",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 596.5,
+      "model_mode": "deterministic"
+    }
+  ]
+}

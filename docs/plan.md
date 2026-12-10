@@ -2,6 +2,35 @@
 
 Each milestone should remain small, independently testable, and reviewable. Add dependencies only when the milestone needs them.
 
+## Current delivery status
+
+Feature 1, Intelligent Table Reservations, is complete through R7. Delivery covered the
+database schema and inventory, deterministic service, FastAPI contracts, Streamlit and
+Next.js interfaces, checkpointed conversational lookup/modification/cancellation, and
+final evaluation. Existing menu/order, LangChain, and LangFlow boundaries remain intact.
+
+| Reservation milestone | Outcome | Status |
+| --- | --- | --- |
+| R1 | Idempotent reservation schema and T1–T8 inventory | Complete |
+| R2 | Deterministic allocation, lifecycle, authorization, idempotency, and transactions | Complete |
+| R3 | Guest-safe FastAPI and local admin contracts | Complete |
+| R4/R4.1 | Streamlit compatibility and responsive reservation UX | Complete; browser review manual |
+| R5.1–R5.3.4 | Conversational lookup, drafts, approvals, recovery, and frontend integration | Complete |
+| R6 | Deterministic/Ollama evaluation and regression verification | Complete; LangSmith/browser limits documented |
+| R7/R7.1 | Documentation, evaluation handoff, and Git review | Complete |
+
+## Agreed six-feature roadmap
+
+1. Intelligent table reservations (implemented).
+2. AI food recommendations.
+3. Kitchen management.
+4. Multi-agent restaurant assistant.
+5. Intelligent admin dashboard.
+6. AI observability and evaluation.
+
+Features 2–6 are future work. Inventory, payments, feedback, and authenticated accounts
+are supporting concerns, not replacements for this roadmap.
+
 ## Milestone 0 — Foundation and design (complete)
 
 - Create repository guidance, environment template, documentation, source/test directories, and ignore rules.
@@ -82,7 +111,7 @@ Each milestone should remain small, independently testable, and reviewable. Add 
 - Add response validity, tool-selection, budget, behaviour, and all-applicable-check evaluation metrics.
 - Support separate LangChain and LangFlow API adapters without running a live experiment automatically.
 
-## Milestone 10 — LangGraph transactional evaluation (complete)
+## Milestone 10.1 — LangGraph transactional evaluation (complete)
 
 - Add versioned order-workflow cases with isolated temporary SQLite restaurant and checkpoint databases.
 - Evaluate extraction, confirmation, deterministic totals, menu-change revalidation, side effects, and duplicate submission prevention.
@@ -94,13 +123,13 @@ Each milestone should remain small, independently testable, and reviewable. Add 
 - Improve local menu-tool contracts, safe customer-facing fallback responses, and explicit-order graph extraction reliability.
 - Record LangFlow visual-editor changes separately from repository code and preserve all evaluation references.
 
-## Milestone 11 â€” Parisian frontend replacement (in progress)
+## Milestone 11 â€” Parisian frontend replacement (complete)
 
 - Add a local Next.js/TypeScript frontend with centralized French-café design tokens and responsive public, ordering, concierge, administration, and developer/demo routes.
 - Proxy typed browser requests to the existing FastAPI application; preserve Streamlit and avoid widening backend authority.
 - Keep live menu availability and prices canonical, require explicit order confirmation, and surface LangGraph approval only through its existing API workflow.
 
-**Exit check:** frontend build and focused client tests pass, existing Python regression tests remain green, and local startup documentation is accurate.
+**Exit check:** frontend build and focused client tests pass, existing Python regression tests remain green, and local startup documentation is accurate. Reservation UI and graph states are included.
 
 ### UX enhancement pass
 

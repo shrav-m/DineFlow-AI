@@ -11,12 +11,29 @@ The project starts with reliable, deterministic restaurant operations and adds A
 - Explore LangChain, LangGraph, LangFlow, and LangSmith incrementally.
 - Practice tracing, evaluation, and safe tool boundaries for AI agents.
 
-## Planned capabilities
+## Current capabilities
 
-- Customer assistance
-- Menu, order, reservation, inventory, payment, analytics, and feedback management
-- Waiter-assisted, QR-based customer, and staff-entered phone orders
-- Guest and registered customers
+- Deterministic menu and order management with explicit confirmation.
+- Guest table reservations: availability, booking, authorized lookup, modification,
+  cancellation, lifecycle/status management, and idempotent transactional writes.
+- Conversational reservation drafts and approval through the checkpointed LangGraph
+  workflow, alongside the existing menu/order assistant.
+- FastAPI, Streamlit, and a responsive Next.js customer/admin experience.
+
+## Roadmap
+
+The agreed six-feature learning roadmap is:
+
+1. Intelligent table reservations (implemented).
+2. AI food recommendations.
+3. Kitchen management.
+4. Multi-agent restaurant assistant.
+5. Intelligent admin dashboard.
+6. AI observability and evaluation.
+
+Only Feature 1 is implemented. Inventory, payments, feedback, and authenticated accounts
+are not replacement roadmap features; they remain possible supporting work outside this
+six-feature sequence.
 
 ## Technology stack
 
@@ -118,6 +135,10 @@ ollama run llama3.2:3b
 
 By default DineFlow uses `llama3.2:3b` at `http://localhost:11434`. Override `OLLAMA_MODEL` or `OLLAMA_BASE_URL` in your shell when needed. (The application does not load `.env` automatically.)
 
+Reservations use `Asia/Kolkata` by default. Set `DINEFLOW_RESTAURANT_TIME_ZONE` to another
+valid IANA zone when required. Reservation availability and guest-safe operations are under
+`/reservations`; conversational reservation drafts use `/graph/chat` and `/graph/resume`.
+
 The LangGraph Assistant stores checkpoints in `data/checkpoints.db` by default, so pending drafts can be resumed after a restart. Set `DINEFLOW_CHECKPOINT_DATABASE_PATH` to choose another local checkpoint file.
 
 The optional LangFlow Assistant calls a separately running local LangFlow server. Set `DINEFLOW_LANGFLOW_URL`, `DINEFLOW_LANGFLOW_FLOW_ID`, and `LANGFLOW_API_KEY`; LangFlow itself is not installed in this virtual environment.
@@ -141,6 +162,8 @@ pytest -m ollama
 All prices are integer minor currency units (for example, `1450` displays as `₹14.50`). Set `DINEFLOW_DATABASE_PATH` to use a different local SQLite path.
 
 See [docs/intent.md](docs/intent.md), [docs/spec.md](docs/spec.md), and [docs/plan.md](docs/plan.md) for the current design.
+The reservation specification, implementation plan, and measured evaluation assets are in
+[`docs/features/reservations/`](docs/features/reservations/) and [`evaluations/`](evaluations/).
 
 ## Replacement web frontend
 
@@ -157,4 +180,7 @@ Open `http://localhost:3000`. The frontend proxies browser requests to FastAPI t
 
 ## Status
 
-Milestones 0–3 are complete: deterministic menu and order operations plus a read-only LangChain menu assistant. Later milestones remain out of scope.
+Feature 1, Intelligent Table Reservations, is implemented through the R7 documentation
+and Git review milestone. Deterministic and graph tests are green, while browser
+acceptance is still manual/unverified and LangSmith verification is limited by the
+configured quota/credentials. See the [reservation evaluation report](docs/features/reservations/evaluation.md).

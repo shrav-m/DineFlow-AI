@@ -9,7 +9,7 @@ from pathlib import Path
 
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from dineflow.assistant_service import AssistantError, RestaurantAssistant
@@ -20,6 +20,17 @@ from dineflow.langflow_service import LangFlowError, LangFlowService
 from dineflow.menu_query import Availability, Category, MenuQueryError, SortBy, query_menu_items
 from dineflow.menu_service import add_menu_item, get_all_menu_items, get_menu_item, update_menu_item
 from dineflow.order_service import create_order, get_all_orders, get_order, update_order_status
+from dineflow.reservation_service import (
+    cancel_guest_reservation,
+    create_reservation,
+    find_available_slots,
+    list_admin_reservations,
+    list_restaurant_tables,
+    lookup_guest_reservation,
+    modify_guest_reservation,
+    restaurant_timezone,
+    update_reservation_status,
+)
 
 
 class StrictModel(BaseModel):
@@ -96,6 +107,73 @@ class OrderStatusUpdate(StrictModel):
     status: str
 
 
+class ReservationAvailabilitySlot(StrictModel):
+    start_at: str
+    end_at: str
+    table_name: str
+    table_capacity: int
+
+
+class ReservationAvailabilityResponse(StrictModel):
+    slots: list[ReservationAvailabilitySlot]
+
+
+class ReservationConfigurationResponse(StrictModel):
+    time_zone: str
+
+
+class ReservationCreate(StrictModel):
+    guest_name: str = Field(min_length=1, max_length=200)
+    guest_contact: str = Field(min_length=3, max_length=254)
+    start_at: str
+    party_size: int = Field(ge=1, le=8)
+    confirmation_key: str = Field(min_length=1, max_length=200)
+    confirmed: bool = False
+
+
+class GuestReservationLookup(StrictModel):
+    reference: str = Field(min_length=1, max_length=200)
+    guest_contact: str = Field(min_length=3, max_length=254)
+
+
+class GuestReservationModify(StrictModel):
+    guest_contact: str = Field(min_length=3, max_length=254)
+    start_at: str | None = None
+    party_size: int | None = Field(default=None, ge=1, le=8)
+
+
+class GuestReservationCancel(StrictModel):
+    guest_contact: str = Field(min_length=3, max_length=254)
+
+
+class GuestReservationResponse(StrictModel):
+    reference: str
+    guest_name: str
+    party_size: int
+    start_at: str
+    end_at: str
+    status: str
+    table_name: str
+    table_capacity: int
+
+
+class AdminReservationResponse(GuestReservationResponse):
+    guest_contact: str
+    created_at: str
+    updated_at: str
+
+
+class AdminReservationStatusUpdate(StrictModel):
+    status: str
+
+
+class RestaurantTableResponse(StrictModel):
+    id: int
+    name: str
+    capacity: int
+    is_active: bool
+
+
 class ChatHistoryMessage(StrictModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=2000)
@@ -115,6 +193,7 @@ class GraphChatRequest(ChatRequest):
 class GraphResumeRequest(StrictModel):
     thread_id: str = Field(min_length=1, max_length=100)
     decision: Literal["approve", "reject"]
+    confirmation_key: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class ToolDebugResult(StrictModel):
@@ -139,7 +218,7 @@ class LangFlowResponse(StrictModel):
 class GraphChatResponse(StrictModel):
     thread_id: str
     response: str
-    intent: Literal["menu_question", "order_request", "unsupported"]
+    intent: Literal["menu_question", "order_request", "reservation_request", "unsupported"]
     execution_path: list[str]
     requested_items: list[dict[str, Any]] = Field(default_factory=list)
     validated_items: list[dict[str, Any]] = Field(default_factory=list)
@@ -152,6 +231,11 @@ class GraphChatResponse(StrictModel):
     order_id: int | None = None
     interrupt: dict[str, Any] | None = None
     errors: list[str] = Field(default_factory=list)
+    reservation_operation: str | None = None
+    reservation_request: dict[str, Any] | None = None
+    reservation_slots: list[dict[str, Any]] = Field(default_factory=list)
+    reservation_draft: dict[str, Any] | None = None
+    reservation_result: dict[str, Any] | None = None
 
 
 class GraphHistoryResponse(StrictModel):
@@ -184,6 +268,32 @@ def create_app(
         if isinstance(error, ConfirmationRequiredError):
             return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
         return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
+
+    def translate_reservation_error(error: Exception) -> HTTPException:
+        """Map safe deterministic reservation errors without exposing SQLite details."""
+        if isinstance(error, NotFoundError):
+            return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation was not found.")
+        detail = str(error)
+        if any(marker in detail for marker in (
+            "No suitable table", "Confirmation key has already", "Cannot change",
+            "Only future confirmed", "Reservations can only be cancelled",
+        )):
+            return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+    def guest_reservation_response(reservation: dict[str, Any]) -> dict[str, Any]:
+        """Select the public-safe fields; never serialize contact/key/internal IDs."""
+        return {
+            field: reservation[field]
+            for field in GuestReservationResponse.model_fields
+        }
+
+    def admin_reservation_response(reservation: dict[str, Any]) -> dict[str, Any]:
+        """Select the internal staff contract without leaking service-only fields."""
+        return {
+            field: reservation[field]
+            for field in AdminReservationResponse.model_fields
+        }
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -269,6 +379,140 @@ def create_app(
         except (NotFoundError, ValidationError) as error:
             raise translate_error(error) from error
 
+    @app.get(
+        "/reservations/configuration",
+        response_model=ReservationConfigurationResponse,
+        tags=["reservations"],
+        summary="Read restaurant-local reservation display settings",
+    )
+    def reservation_configuration() -> dict[str, str]:
+        return {"time_zone": restaurant_timezone().key}
+
+    @app.get(
+        "/reservations/availability",
+        response_model=ReservationAvailabilityResponse,
+        tags=["reservations"],
+    )
+    def reservation_availability(
+        reservation_date: str = Query(alias="date", description="Restaurant-local date in YYYY-MM-DD form."),
+        party_size: int = Query(ge=1, le=8),
+        db: sqlite3.Connection = Depends(connection),
+    ) -> dict[str, Any]:
+        try:
+            return {"slots": find_available_slots(db, reservation_date, party_size)}
+        except ValidationError as error:
+            raise translate_reservation_error(error) from error
+
+    @app.post(
+        "/reservations",
+        response_model=GuestReservationResponse,
+        status_code=status.HTTP_201_CREATED,
+        tags=["reservations"],
+    )
+    def create_guest_reservation(
+        payload: ReservationCreate, response: Response, db: sqlite3.Connection = Depends(connection)
+    ) -> dict[str, Any]:
+        if not payload.confirmed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Explicit confirmation is required before submitting a reservation.",
+            )
+        try:
+            reservation = create_reservation(db, **payload.model_dump(exclude={"confirmed"}))
+            if reservation.pop("_idempotent_replay", False):
+                response.status_code = status.HTTP_200_OK
+            return guest_reservation_response(reservation)
+        except ValidationError as error:
+            raise translate_reservation_error(error) from error
+
+    @app.post(
+        "/reservations/lookup",
+        response_model=GuestReservationResponse,
+        tags=["reservations"],
+    )
+    def lookup_guest_reservation_endpoint(
+        payload: GuestReservationLookup, db: sqlite3.Connection = Depends(connection)
+    ) -> dict[str, Any]:
+        try:
+            return guest_reservation_response(lookup_guest_reservation(db, **payload.model_dump()))
+        except (NotFoundError, ValidationError) as error:
+            raise translate_reservation_error(error) from error
+
+    @app.patch(
+        "/reservations/lookup/{reference}",
+        response_model=GuestReservationResponse,
+        tags=["reservations"],
+    )
+    def modify_guest_reservation_endpoint(
+        reference: str, payload: GuestReservationModify, db: sqlite3.Connection = Depends(connection)
+    ) -> dict[str, Any]:
+        try:
+            return guest_reservation_response(modify_guest_reservation(
+                db, reference, payload.guest_contact, start_at=payload.start_at, party_size=payload.party_size,
+            ))
+        except (NotFoundError, ValidationError) as error:
+            raise translate_reservation_error(error) from error
+
+    @app.post(
+        "/reservations/lookup/{reference}/cancel",
+        response_model=GuestReservationResponse,
+        tags=["reservations"],
+    )
+    def cancel_guest_reservation_endpoint(
+        reference: str, payload: GuestReservationCancel, db: sqlite3.Connection = Depends(connection)
+    ) -> dict[str, Any]:
+        try:
+            return guest_reservation_response(cancel_guest_reservation(db, reference, payload.guest_contact))
+        except (NotFoundError, ValidationError) as error:
+            raise translate_reservation_error(error) from error
+
+    @app.get(
+        "/admin/reservations",
+        response_model=list[AdminReservationResponse],
+        tags=["reservations-admin"],
+        summary="List reservations (local development admin only)",
+    )
+    def list_reservations_admin(
+        reservation_date: str | None = Query(default=None, alias="date"),
+        reservation_status: str | None = Query(default=None, alias="status"),
+        db: sqlite3.Connection = Depends(connection),
+    ) -> list[dict[str, Any]]:
+        try:
+            return [
+                admin_reservation_response(reservation)
+                for reservation in list_admin_reservations(
+                    db, reservation_date=reservation_date, status=reservation_status,
+                )
+            ]
+        except ValidationError as error:
+            raise translate_reservation_error(error) from error
+
+    @app.get(
+        "/admin/restaurant-tables",
+        response_model=list[RestaurantTableResponse],
+        tags=["reservations-admin"],
+        summary="List restaurant tables (local development admin only)",
+    )
+    def list_restaurant_tables_admin(
+        db: sqlite3.Connection = Depends(connection),
+    ) -> list[dict[str, Any]]:
+        return list_restaurant_tables(db)
+
+    @app.patch(
+        "/admin/reservations/{reference}/status",
+        response_model=AdminReservationResponse,
+        tags=["reservations-admin"],
+        summary="Update reservation status (local development admin only)",
+    )
+    def update_reservation_status_admin(
+        reference: str, payload: AdminReservationStatusUpdate,
+        db: sqlite3.Connection = Depends(connection),
+    ) -> dict[str, Any]:
+        try:
+            return admin_reservation_response(update_reservation_status(db, reference, payload.status))
+        except (NotFoundError, ValidationError) as error:
+            raise translate_reservation_error(error) from error
+
     @app.post("/chat", response_model=ChatResponse)
     def chat(payload: ChatRequest) -> dict:
         nonlocal assistant_instance
@@ -297,6 +541,11 @@ def create_app(
 
     def graph_response(thread_id: str, state: dict[str, Any]) -> dict[str, Any]:
         public = {field: state[field] for field in GraphChatResponse.model_fields if field in state}
+        if isinstance(public.get("reservation_request"), dict):
+            public["reservation_request"] = {
+                key: value for key, value in public["reservation_request"].items()
+                if key != "guest_contact"
+            }
         public["thread_id"] = thread_id
         return public
 
@@ -327,7 +576,9 @@ def create_app(
         if graph_assistant_instance is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown workflow thread.")
         try:
-            return graph_response(payload.thread_id, graph_assistant_instance.resume(payload.thread_id, payload.decision))
+            return graph_response(payload.thread_id, graph_assistant_instance.resume(
+                payload.thread_id, payload.decision, confirmation_key=payload.confirmation_key,
+            ))
         except GraphAssistantError as error:
             raise graph_error(error) from error
 

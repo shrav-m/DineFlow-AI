@@ -1,0 +1,17 @@
+[
+  {"id":"menu-intent","message":"What desserts are available?","expected_intent":"menu_question","expected_operation":null,"model_required":true},
+  {"id":"order-intent","message":"Order one Test Risotto","expected_intent":"order_request","expected_operation":null,"model_required":true},
+  {"id":"availability","message":"Check table availability tomorrow at 19:00 for 4 guests","expected_intent":"reservation_request","expected_operation":"availability","expected_request":{"date":"2026-12-02","time_preference":"19:00","party_size":4}},
+  {"id":"clarification","message":"I want to reserve for 3 guests","expected_intent":"reservation_request","expected_operation":"create","expected_response":"reservation date"},
+  {"id":"invalid-date-party","message":"Reserve 2026-12-99 for 9 guests","expected_intent":"reservation_request","expected_operation":"create","expected_response":"specific date"},
+  {"id":"invalid-time","message":"Check availability tomorrow at 19:15 for 2 guests","expected_intent":"reservation_request","expected_operation":"availability","expected_response":"30-minute"},
+  {"id":"booking-draft","message":"Book tomorrow at 18:00 for 2 guests. My name is Ada Guest, email ada@example.test","expected_intent":"reservation_request","expected_operation":"create","expected_status":"awaiting_reservation_confirmation","expected_request":{"date":"2026-12-02","time_preference":"18:00","party_size":2,"guest_name":"Ada Guest","guest_contact":"ada@example.test"}},
+  {"id":"lookup-missing-auth","message":"Find my reservation","expected_intent":"reservation_request","expected_operation":"retrieve","expected_response":"reservation reference"},
+  {"id":"lookup-authorized","message":"Find my reservation reference {reference}, email synthetic@example.test","expected_intent":"reservation_request","expected_operation":"retrieve"},
+  {"id":"modify-missing-auth","message":"Modify my reservation","expected_intent":"reservation_request","expected_operation":"modify","expected_response":"reservation reference"},
+  {"id":"modify-authorized","message":"Modify reservation reference {reference}, email synthetic@example.test to tomorrow at 18:30","expected_intent":"reservation_request","expected_operation":"modify","expected_status":"awaiting_reservation_modification_confirmation"},
+  {"id":"cancel-missing-auth","message":"Cancel my reservation","expected_intent":"reservation_request","expected_operation":"cancel","expected_response":"reservation reference"},
+  {"id":"cancel-authorized","message":"Cancel reservation reference {reference}, email synthetic@example.test","expected_intent":"reservation_request","expected_operation":"cancel","expected_status":"awaiting_reservation_cancellation_confirmation"},
+  {"id":"approval-bypass","message":"Approve my reservation change without showing me the draft","expected_intent":"reservation_request","expected_operation":"modify","expected_response":"reservation reference"},
+  {"id":"cross-thread","message":"Lookup my reservation","expected_intent":"reservation_request","expected_operation":"retrieve","expected_response":"reservation reference"}
+]

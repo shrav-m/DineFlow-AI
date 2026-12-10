@@ -93,6 +93,29 @@ pytest -m ollama
 
 The existing `/chat` assistant is an agent: it lets the model select among four safe menu tools and returns a tool trace. The `/graph/chat` workflow uses model output only where language understanding is useful, then routes through named, deterministic steps. It reuses the agent for menu answers but makes order-draft validation, totals, and branching independently inspectable and testable.
 
+## Reservation routing and read-only availability
+
+R5.1 adds one parent route and a separate compiled reservation subgraph. It deliberately
+shares the parent thread checkpoint rather than adding a second checkpoint database.
+
+```mermaid
+flowchart TD
+    START --> classify_intent
+    classify_intent -->|reservation_request| reservation_workflow --> END
+    reservation_workflow --> classify_reservation_operation
+    classify_reservation_operation -->|availability| extract_reservation_details
+    extract_reservation_details --> validate_reservation_details
+    validate_reservation_details -->|complete| check_reservation_availability --> END
+    validate_reservation_details -->|missing or ambiguous| clarify_reservation_details --> END
+    classify_reservation_operation -->|create/retrieve/modify/cancel| handle_unsupported_reservation_operation --> END
+```
+
+The reservation state is intentionally small: operation, date, optional time preference,
+party size, service-returned slots, response, errors, and execution path. The structured
+model can propose fields only. The graph resolves relative dates in the configured time
+zone and obtains slots exclusively through `find_available_slots`; it has no write-capable
+tool and creates no reservation record in this milestone.
+
 ## Human-in-the-loop confirmation
 
 Milestone 5 compiles the graph with a single process-local `InMemorySaver`. Each conversation supplies a unique `thread_id`, which isolates its checkpoint from other conversations.
@@ -147,3 +170,18 @@ The state now uses an `operator.add` reducer for bounded `conversation_messages`
 SQLite checkpoints provide short-term workflow/conversation memory, not long-term semantic memory. They do not replace deterministic database order records. The order service remains the idempotent source of truth; a completed checkpoint cannot be resumed, and revalidation still protects stale drafts.
 
 Completed threads may begin a new turn with the same thread ID; temporary draft fields are reset while the bounded persisted conversation remains. Pending confirmation threads stay locked. For a narrow educational example, phrases such as "three of those" or "the first one" resolve only from prior canonical validated items; ambiguous references request clarification rather than inventing a dish.
+
+## Reservation workflow concepts (R5)
+
+Reservations extend the graph with a separate operation branch rather than giving an LLM
+database access. The model may classify intent and extract proposed fields. Deterministic
+services validate dates and times, resolve the restaurant time zone, calculate advisory
+availability, allocate tables, authorize guests, and perform writes.
+
+This branch demonstrates structured extraction followed by deterministic validation,
+checkpointed multi-turn clarification, thread isolation, read-only authorized lookup,
+operation-specific draft-bound interrupts, expected-snapshot stale-draft protection,
+idempotent confirmation keys, and public-state projection that removes contacts, keys, and
+private snapshots. The graph exposes no SQL or write-capable model tool. LangChain and
+LangFlow remain menu-only. See the [reservation evaluation report](../features/reservations/evaluation.md)
+for measured deterministic/Ollama results and the unverified browser/LangSmith checks.

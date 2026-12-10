@@ -28,7 +28,9 @@ The optional `frontend/` Next.js client is a presentation layer alongside Stream
 2. Order management: guests and registered customers can create drafts from valid active menu items; waiter, QR, and phone are recorded as order sources.
 3. Order confirmation: the system calculates totals from stored menu prices, presents a summary, and submits an order only after explicit confirmation.
 4. Order operations: staff can view and move orders through defined statuses; invalid transitions are rejected.
-5. Reservations: the administrator can manage customer, date/time, party-size, and reservation-status records.
+5. Reservations: guests can preview availability, create confirmed bookings, look them up
+   with reference/contact authorization, modify them, and cancel them before start. Staff
+   can review and transition reservation statuses through local learning-only admin routes.
 6. Inventory: the administrator can maintain stock records and review low-stock items. Inventory deduction rules will be specified before implementation.
 7. Payments: the system can record deterministic simulated payment outcomes only; no external processor is in scope.
 8. Analytics and feedback: the administrator can review basic stored aggregates and customer feedback.
@@ -46,7 +48,8 @@ The first menu-and-order implementation intentionally creates only `menu_items`,
 | `orders` | Source/channel, optional table number, status, total, creation timestamp |
 | `order_items` | Immutable unit-price snapshot, quantity, and order/menu-item references |
 | `customers` | Deferred: guest-compatible customer identity and optional contact details |
-| `reservations` | Customer details, time, party size, status |
+| `restaurant_tables` | Database-driven table inventory, capacity, and active state |
+| `reservations` | Guest details, local start/end, assigned table, status, reference, and idempotency key |
 | `inventory_items` | Ingredient/stock name, quantity, unit, reorder threshold |
 | `payments` | Order reference, simulated method/status, amount, timestamps |
 | `feedback` | Customer/order reference where available, rating, comments, timestamp |
@@ -68,9 +71,18 @@ The current assistant uses LangChain's `create_agent` with a local Ollama `ChatO
 
 ## Current LangGraph workflow
 
-`POST /graph/chat` uses an explicit LangGraph `StateGraph` without replacing the LangChain assistant. The graph classifies a request as a menu question, order request, or unsupported request. Menu questions reuse the read-only LangChain assistant. Order requests use structured LLM extraction only for requested names and quantities, then deterministically match exact names, validate availability and quantities, and calculate totals through the existing order service. The resulting draft is never persisted or submitted and always requires later explicit confirmation.
+`POST /graph/chat` uses an explicit LangGraph `StateGraph` without replacing the LangChain assistant. The graph classifies a request as a menu question, order request, reservation request, or unsupported request. Menu questions reuse the read-only LangChain assistant. Order requests use structured LLM extraction only for requested names and quantities, then deterministically match exact names, validate availability and quantities, and calculate totals through the existing order service. The resulting draft is never persisted or submitted and always requires later explicit confirmation.
 
 The graph now keeps process-local `InMemorySaver` checkpoints keyed by a caller-provided thread ID. A draft with valid channel/table context pauses at a LangGraph interrupt and can be resumed only with the API's validated `approve` or `reject` decision. Approval revalidates items, availability, prices, totals, and ordering context before calling the deterministic order service. Changed prices create a fresh paused draft; unavailable items fail without a database write. `POST /graph/resume` and `GET /graph/state/{thread_id}` expose the workflow lifecycle.
+
+Reservation requests enter a dedicated branch in the existing checkpointed graph. Structured
+extraction proposes fields only; deterministic reservation services resolve relative dates,
+validate opening hours and party size, select tables, authorize guest operations, and own
+all writes. Availability is advisory until confirmation. Booking, modification, and
+cancellation drafts pause at distinct approval interrupts bound to operation-specific keys;
+lookup is read-only and has no interrupt. Resume reauthorizes, checks the expected snapshot,
+and performs the service transaction. Private contact, keys, and snapshots are removed from
+terminal public state. LangChain and LangFlow remain menu-only.
 
 ## Acceptance criteria
 
@@ -84,9 +96,15 @@ The graph now keeps process-local `InMemorySaver` checkpoints keyed by a caller-
 
 ## Known limitations
 
-- The local model's structured extraction is inconsistent.
+- The local model's structured extraction is inconsistent; the R6 Ollama set achieved
+  93.3% intent accuracy (14/15) and one menu-intent miss.
 - The graph currently injects unnecessary conversational context into some model prompts.
 - A successful submitted order can retain a `running` workflow status in historical state.
 - Historical checkpoints can retain the order draft status after confirmation.
 - Crash-window idempotency for order submission is deferred.
 - Deterministic evaluation metrics verify explicit reference requirements only; semantic equivalence, recommendation quality, and tone require manual review.
+- Browser acceptance has not been automated and remains manual/unverified.
+- LangSmith tracing/evaluation is currently blocked by HTTP 429 trace quota exhaustion and
+  HTTP 401 dataset authentication failure.
+- Admin authentication, notification delivery, deposits, table combining, and production
+  deployment hardening are intentionally out of scope.

@@ -37,7 +37,44 @@ CREATE TABLE IF NOT EXISTS order_items (
     FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
     FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)
 );
+
+CREATE TABLE IF NOT EXISTS restaurant_tables (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
+    capacity INTEGER NOT NULL CHECK (capacity > 0),
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS reservations (
+    id INTEGER PRIMARY KEY,
+    reference TEXT NOT NULL UNIQUE CHECK (length(trim(reference)) > 0),
+    table_id INTEGER NOT NULL,
+    guest_name TEXT NOT NULL CHECK (length(trim(guest_name)) > 0),
+    guest_contact TEXT NOT NULL CHECK (length(trim(guest_contact)) > 0),
+    party_size INTEGER NOT NULL CHECK (party_size BETWEEN 1 AND 8),
+    start_at TEXT NOT NULL CHECK (length(trim(start_at)) > 0),
+    end_at TEXT NOT NULL CHECK (length(trim(end_at)) > 0),
+    status TEXT NOT NULL CHECK (status IN (
+        'confirmed', 'seated', 'completed', 'cancelled', 'no_show'
+    )),
+    confirmation_key TEXT NOT NULL UNIQUE CHECK (length(trim(confirmation_key)) > 0),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (end_at > start_at),
+    FOREIGN KEY (table_id) REFERENCES restaurant_tables(id)
+);
+
+CREATE INDEX IF NOT EXISTS reservations_table_time_idx
+    ON reservations (table_id, start_at, end_at, status);
+CREATE INDEX IF NOT EXISTS reservations_reference_idx ON reservations (reference);
 """
+
+
+INITIAL_RESTAURANT_TABLES = (
+    ("T1", 2), ("T2", 2), ("T3", 2),
+    ("T4", 4), ("T5", 4), ("T6", 4),
+    ("T7", 6), ("T8", 8),
+)
 
 
 def get_connection(database_path: str | Path) -> sqlite3.Connection:
@@ -49,7 +86,13 @@ def get_connection(database_path: str | Path) -> sqlite3.Connection:
 
 
 def initialize_database(database_path: str | Path) -> None:
-    """Create the small, idempotent initial schema."""
+    """Create the idempotent schema and seed missing restaurant table inventory."""
     Path(database_path).parent.mkdir(parents=True, exist_ok=True)
     with closing(get_connection(database_path)) as connection:
         connection.executescript(SCHEMA)
+        with connection:
+            connection.executemany(
+                """INSERT INTO restaurant_tables (name, capacity)
+                VALUES (?, ?) ON CONFLICT(name) DO NOTHING""",
+                INITIAL_RESTAURANT_TABLES,
+            )

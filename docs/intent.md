@@ -20,7 +20,7 @@ DineFlow AI is an educational restaurant-management application for one fine-din
 
 ## Scope
 
-The initial scope is one restaurant, one administrative role, local development, and simulated payments. The planned product covers menu management, ordering, reservations, inventory, feedback, analytics, and a customer assistant.
+The initial scope is one restaurant, one administrative role, local development, and simulated payments. The agreed six-feature roadmap is intelligent table reservations, AI food recommendations, kitchen management, a multi-agent restaurant assistant, an intelligent admin dashboard, and AI observability/evaluation. Inventory, payments, feedback, and authentication remain supporting concerns rather than replacement roadmap features.
 
 ## Constraints
 

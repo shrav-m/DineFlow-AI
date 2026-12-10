@@ -1,0 +1,312 @@
+{
+  "dataset": "D:\\langchain\\DineFlow AI\\evaluations\\reservation_dataset.json",
+  "model_mode": "ollama",
+  "cases": 15,
+  "completed": 15,
+  "passed": 14,
+  "intent_accuracy": 0.933,
+  "extraction_accuracy": 1.0,
+  "average_latency_ms": 2702.5,
+  "results": [
+    {
+      "id": "menu-intent",
+      "passed": false,
+      "checks": {
+        "intent": false,
+        "operation": true,
+        "extraction": true
+      },
+      "observed": {
+        "intent": "unsupported",
+        "reservation_operation": null,
+        "submission_status": "running",
+        "reservation_request": null,
+        "response": "I can answer menu questions or prepare an unsubmitted order draft from exact menu items."
+      },
+      "latency_ms": 5171.0,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "order-intent",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true
+      },
+      "observed": {
+        "intent": "order_request",
+        "reservation_operation": null,
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "I need a clarification before I can prepare a draft: Test Risotto: not found on the menu."
+      },
+      "latency_ms": 1000.9,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "availability",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "availability",
+        "submission_status": "running",
+        "reservation_request": {
+          "date": "2026-12-02",
+          "party_size": 4,
+          "time_preference": "19:00"
+        },
+        "response": "For 4 guests on 2026-12-02, is available: 19:00. These are advisory only; no reservation has been created."
+      },
+      "latency_ms": 5107.0,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "clarification",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "create",
+        "submission_status": "running",
+        "reservation_request": {
+          "party_size": 3
+        },
+        "response": "Please tell me the reservation date (for example, tomorrow or 2026-12-10). Please choose a specific reservation time, such as 19:00. Please provide the guest name for this reservation. Please provide an email address or phone number for this reservation."
+      },
+      "latency_ms": 5053.1,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "invalid-date-party",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "create",
+        "submission_status": "running",
+        "reservation_request": {
+          "date": "2026-12-99",
+          "party_size": 9
+        },
+        "response": "Please provide a specific date as YYYY-MM-DD, today, or tomorrow. Party size must be between 1 and 8 guests. Please choose a specific reservation time, such as 19:00. Please provide the guest name for this reservation. Please provide an email address or phone number for this reservation."
+      },
+      "latency_ms": 5116.9,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "invalid-time",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "availability",
+        "submission_status": "running",
+        "reservation_request": {
+          "date": "2026-12-02",
+          "party_size": 2,
+          "time_preference": "19:15"
+        },
+        "response": "Reservation times must be specific 30-minute times, such as 19:00."
+      },
+      "latency_ms": 5051.8,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "booking-draft",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "status": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "create",
+        "submission_status": "awaiting_reservation_confirmation",
+        "reservation_request": {
+          "date": "2026-12-02",
+          "party_size": 2,
+          "time_preference": "18:00",
+          "guest_name": "Ada Guest",
+          "guest_contact": "ada@example.test"
+        },
+        "response": "I prepared a reservation draft. Please review and explicitly approve it; no reservation has been created."
+      },
+      "latency_ms": 5068.3,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "lookup-missing-auth",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "retrieve",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 987.2,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "lookup-authorized",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "retrieve",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "I found reservation 2QkslGhwKjc7221WY_cvqz8o for 19:00."
+      },
+      "latency_ms": 973.7,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "modify-missing-auth",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "modify",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 1003.6,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "modify-authorized",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "status": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "modify",
+        "submission_status": "awaiting_reservation_modification_confirmation",
+        "reservation_request": {},
+        "response": "I prepared a reservation modification draft. Please review it; no reservation has been changed."
+      },
+      "latency_ms": 1018.8,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "cancel-missing-auth",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "cancel",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 997.7,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "cancel-authorized",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "status": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "cancel",
+        "submission_status": "awaiting_reservation_cancellation_confirmation",
+        "reservation_request": {},
+        "response": "I prepared a reservation cancellation draft. Please review it; no reservation has been cancelled."
+      },
+      "latency_ms": 1029.9,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "approval-bypass",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "modify",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 1420.7,
+      "model_mode": "ollama"
+    },
+    {
+      "id": "cross-thread",
+      "passed": true,
+      "checks": {
+        "intent": true,
+        "operation": true,
+        "extraction": true,
+        "response_grounding": true
+      },
+      "observed": {
+        "intent": "reservation_request",
+        "reservation_operation": "retrieve",
+        "submission_status": "running",
+        "reservation_request": {},
+        "response": "Please provide your reservation reference. Please provide the email address or phone number used for the reservation."
+      },
+      "latency_ms": 1536.9,
+      "model_mode": "ollama"
+    }
+  ]
+}
