@@ -96,6 +96,20 @@ terminal public state. LangChain and LangFlow remain menu-only.
 
 ## Known limitations
 
+## Feature roadmap implementation notes
+
+Feature 2 recommendations use canonical menu rows plus curated synthetic metadata. Hard
+constraints (availability, budget, dietary and declared allergens) are deterministic; lexical
+matching and transparent score components are ranking signals. The API is `POST /recommendations`.
+Synthetic metadata is suitable only for demonstration mode and is never an allergy-safety claim.
+The Next.js recommendation page, Streamlit menu/assistant surfaces, and graph recommendation
+branch are thin clients of this service. Embeddings are not enabled in the current installation.
+
+Feature 3 currently provides a small kitchen queue over the existing order state machine.
+Feature 4 retains the explicit LangGraph supervisor/routing lesson rather than introducing a
+separate agent runtime. Feature 5 exposes deterministic order/reservation aggregates. Feature 6
+exposes local observability status and keeps LangSmith optional.
+
 - The local model's structured extraction is inconsistent; the R6 Ollama set achieved
   93.3% intent accuracy (14/15) and one menu-intent miss.
 - The graph currently injects unnecessary conversational context into some model prompts.

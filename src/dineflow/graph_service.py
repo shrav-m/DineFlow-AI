@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, ValidationError as PydanticValidationErro
 from dineflow.assistant_service import AssistantError, RestaurantAssistant
 from dineflow.db import get_connection
 from dineflow.menu_service import get_all_menu_items
+from dineflow.recommendation_service import RecommendationRequest, recommend
 from dineflow.order_service import CHANNELS, calculate_order_total, create_order, validate_selected_menu_items
 from dineflow.reservation_service import (
     cancel_guest_reservation,
@@ -39,7 +40,7 @@ from dineflow.reservation_service import (
 )
 
 
-Intent = Literal["menu_question", "order_request", "reservation_request", "unsupported"]
+Intent = Literal["menu_question", "order_request", "reservation_request", "recommendation_request", "unsupported"]
 ReservationOperation = Literal["availability", "create", "retrieve", "modify", "cancel", "unknown"]
 
 
@@ -71,6 +72,7 @@ class RestaurantState(TypedDict, total=False):
     reservation_booking_payload: dict[str, Any]
     reservation_confirmation_key: str
     reservation_result: dict[str, Any]
+    recommendation_results: list[dict[str, Any]]
     reservation_approval_decision: Literal["approve", "reject"] | None
     reservation_lookup_authorization: dict[str, str]
     reservation_modification_authorization: dict[str, str]
@@ -188,6 +190,7 @@ class RestaurantGraphAssistant:
         workflow = StateGraph(RestaurantState)
         workflow.add_node("classify_intent", self.classify_intent)
         workflow.add_node("answer_menu_question", self.answer_menu_question)
+        workflow.add_node("answer_recommendation", self.answer_recommendation)
         workflow.add_node("reservation_workflow", self.reservation_workflow)
         workflow.add_node("confirm_reservation", self.confirm_reservation)
         workflow.add_node("submit_reservation", self.submit_reservation)
@@ -215,10 +218,12 @@ class RestaurantGraphAssistant:
                 "menu_question": "answer_menu_question",
                 "order_request": "extract_order_items",
                 "reservation_request": "reservation_workflow",
+                "recommendation_request": "answer_recommendation",
                 "unsupported": "handle_unsupported_request",
             },
         )
         workflow.add_edge("answer_menu_question", END)
+        workflow.add_edge("answer_recommendation", END)
         workflow.add_conditional_edges(
             "reservation_workflow", self.route_reservation_workflow,
             {"confirm": "confirm_reservation", "confirm_modification": "confirm_reservation_modification", "confirm_cancellation": "confirm_reservation_cancellation", "end": END},
@@ -468,13 +473,15 @@ class RestaurantGraphAssistant:
             return {"intent": "order_request", "reservation_request": {}, "reservation_slots": [], "execution_path": ["classify_intent"]}
         if re.search(r"\b(?:reservation|reserve|booking|book(?:\s+(?:a\s+)?table)?|availability)\b", state["user_message"], flags=re.IGNORECASE) or state.get("reservation_request") or state.get("reservation_lookup_authorization") or state.get("reservation_modification_authorization") or state.get("reservation_cancellation_authorization"):
             return {"intent": "reservation_request", "execution_path": ["classify_intent"]}
+        if re.search(r"\b(?:recommend|suggest|pair(?:ing|ings)?|in the mood|vegetarian|vegan|spicy|light|dessert)\b", state["user_message"], flags=re.IGNORECASE):
+            return {"intent": "recommendation_request", "execution_path": ["classify_intent"]}
         try:
             structured = self.model.with_structured_output(IntentDecision)
             decision = self._as_model(IntentDecision, structured.invoke([
                 HumanMessage(content=(
                     "Classify this restaurant message as exactly one intent: menu_question for menu, "
                     "dish, category, or price questions; order_request for a request to order dishes; "
-                    "reservation_request for table reservation or availability questions; unsupported for everything else. Prior conversation: "
+                    "reservation_request for table reservation or availability questions; recommendation_request for dish suggestions or dietary preferences; unsupported for everything else. Prior conversation: "
                     + self._history_text(state) + " Message: " + state["user_message"]
                 ))
             ]))
@@ -488,6 +495,19 @@ class RestaurantGraphAssistant:
                 "errors": [f"Could not classify the request: {error}"],
                 "execution_path": ["classify_intent"],
             }
+
+    def answer_recommendation(self, state: RestaurantState) -> dict[str, Any]:
+        message = state["user_message"]
+        budget = None
+        match = re.search(r"(?:under|below|up to|at most)\s*(?:₹|rs\.?|inr\s*)?([0-9]+)", message, flags=re.IGNORECASE)
+        if match:
+            budget = int(match.group(1)) * 100
+        dietary = [term for term in ("vegetarian", "vegan", "pescatarian") if re.search(rf"\b{term}\b", message, re.IGNORECASE)]
+        allergens = re.findall(r"(?:allergy to|allergic to|without)\s+([a-z]+)", message, flags=re.IGNORECASE)
+        with closing(get_connection(self.database_path)) as db:
+            result = recommend(db, RecommendationRequest(preference_text=message, dietary_requirements=dietary, allergen_exclusions=allergens, budget_minor=budget, demonstration_mode=not bool(allergens)))
+        results = [{"menu_item_id": item.menu_item_id, "name": item.name, "description": item.description, "price_minor": item.price_minor, "category": item.category, "score": item.score, "matched_preferences": list(item.matched_preferences), "metadata": item.metadata} for item in result.results]
+        return {"response": result.message, "recommendation_results": results, "execution_path": ["answer_recommendation"]}
 
     def reservation_workflow(self, state: RestaurantState) -> dict[str, Any]:
         """Run the isolated availability-only subgraph with parent checkpoint state."""

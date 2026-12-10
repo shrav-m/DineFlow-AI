@@ -20,6 +20,7 @@ from dineflow.langflow_service import LangFlowError, LangFlowService
 from dineflow.menu_query import Availability, Category, MenuQueryError, SortBy, query_menu_items
 from dineflow.menu_service import add_menu_item, get_all_menu_items, get_menu_item, update_menu_item
 from dineflow.order_service import create_order, get_all_orders, get_order, update_order_status
+from dineflow.recommendation_service import RecommendationRequest, recommend
 from dineflow.reservation_service import (
     cancel_guest_reservation,
     create_reservation,
@@ -71,6 +72,46 @@ class MenuQueryResponse(StrictModel):
     price: str
     price_display: str
     price_minor: int
+
+
+class RecommendationRequestModel(StrictModel):
+    preference_text: str = ""
+    dietary_requirements: list[str] = []
+    allergen_exclusions: list[str] = []
+    ingredient_exclusions: list[str] = []
+    ingredient_preferences: list[str] = []
+    budget_minor: int | None = Field(default=None, ge=0)
+    categories: list[str] = []
+    requested_courses: list[str] = []
+    taste_preferences: list[str] = []
+    texture_preferences: list[str] = []
+    preferred_spice: str | None = None
+    pairing_reference: int | None = Field(default=None, ge=1)
+    limit: int = Field(default=5, ge=1, le=50)
+    demonstration_mode: bool = False
+
+
+class RecommendationResultResponse(StrictModel):
+    menu_item_id: int
+    name: str
+    description: str
+    price_minor: int
+    price: str
+    category: str
+    is_available: bool
+    metadata: dict[str, Any]
+    matched_preferences: list[str]
+    score: float
+    score_breakdown: dict[str, float]
+
+
+class RecommendationResponseModel(StrictModel):
+    status: str
+    results: list[RecommendationResultResponse]
+    meal: list[RecommendationResultResponse]
+    meal_total_minor: int | None = None
+    message: str
+    constraints: dict[str, Any]
 
 
 class OrderLineCreate(StrictModel):
@@ -218,7 +259,7 @@ class LangFlowResponse(StrictModel):
 class GraphChatResponse(StrictModel):
     thread_id: str
     response: str
-    intent: Literal["menu_question", "order_request", "reservation_request", "unsupported"]
+    intent: Literal["menu_question", "order_request", "reservation_request", "recommendation_request", "unsupported"]
     execution_path: list[str]
     requested_items: list[dict[str, Any]] = Field(default_factory=list)
     validated_items: list[dict[str, Any]] = Field(default_factory=list)
@@ -236,6 +277,7 @@ class GraphChatResponse(StrictModel):
     reservation_slots: list[dict[str, Any]] = Field(default_factory=list)
     reservation_draft: dict[str, Any] | None = None
     reservation_result: dict[str, Any] | None = None
+    recommendation_results: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class GraphHistoryResponse(StrictModel):
@@ -325,6 +367,34 @@ def create_app(
         except MenuQueryError as error:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
 
+    @app.get("/recommendations/capabilities")
+    def recommendation_capabilities() -> dict[str, Any]:
+        return {
+            "retrieval_modes": ["lexical"],
+            "embedding_available": False,
+            "metadata_status": "synthetic_demo",
+            "warning": "Synthetic recommendation metadata is not independently verified for allergy safety.",
+        }
+
+    @app.post("/recommendations", response_model=RecommendationResponseModel)
+    def recommendations(payload: RecommendationRequestModel, db: sqlite3.Connection = Depends(connection)) -> dict[str, Any]:
+        try:
+            result = recommend(db, RecommendationRequest(**payload.model_dump()))
+        except (ValueError, ValidationError) as error:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+
+        def serialize(item: Any) -> dict[str, Any]:
+            return {
+                "menu_item_id": item.menu_item_id, "name": item.name, "description": item.description,
+                "price_minor": item.price_minor, "price": item.price, "category": item.category,
+                "is_available": item.is_available, "metadata": item.metadata,
+                "matched_preferences": list(item.matched_preferences), "score": item.score,
+                "score_breakdown": item.score_breakdown,
+            }
+        return {"status": result.status, "results": [serialize(item) for item in result.results],
+                "meal": [serialize(item) for item in result.meal], "meal_total_minor": result.meal_total_minor,
+                "message": result.message, "constraints": result.constraints}
+
     @app.get("/menu/{item_id}", response_model=MenuResponse)
     def read_menu_item(item_id: int, db: sqlite3.Connection = Depends(connection)) -> dict:
         try:
@@ -378,6 +448,45 @@ def create_app(
             return update_order_status(db, order_id, payload.status)
         except (NotFoundError, ValidationError) as error:
             raise translate_error(error) from error
+
+    @app.get("/kitchen/orders", response_model=list[OrderResponse])
+    def kitchen_orders(db: sqlite3.Connection = Depends(connection)) -> list[dict]:
+        """Read the live order queue for the local kitchen demonstration."""
+        return get_all_orders(db)
+
+    @app.patch("/kitchen/orders/{order_id}/status", response_model=OrderResponse)
+    def kitchen_status(order_id: int, payload: OrderStatusUpdate, db: sqlite3.Connection = Depends(connection)) -> dict:
+        try:
+            return update_order_status(db, order_id, payload.status)
+        except (NotFoundError, ValidationError) as error:
+            raise translate_error(error) from error
+
+    @app.get("/admin/analytics")
+    def admin_analytics(db: sqlite3.Connection = Depends(connection)) -> dict[str, Any]:
+        order_count = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+        total_recorded = db.execute("SELECT COALESCE(SUM(total_amount), 0) FROM orders").fetchone()[0]
+        status_rows = db.execute("SELECT status, COUNT(*) AS count FROM orders GROUP BY status ORDER BY status").fetchall()
+        popular = db.execute("""SELECT mi.name, SUM(oi.quantity) AS quantity
+            FROM order_items oi JOIN menu_items mi ON mi.id = oi.menu_item_id
+            GROUP BY oi.menu_item_id ORDER BY quantity DESC, mi.name LIMIT 10""").fetchall()
+        reservation_rows = db.execute("SELECT status, COUNT(*) AS count, COALESCE(SUM(party_size),0) AS guests FROM reservations GROUP BY status ORDER BY status").fetchall()
+        return {
+            "orders": {"count": order_count, "total_recorded_value_minor": total_recorded,
+                       "average_order_value_minor": round(total_recorded / order_count) if order_count else 0,
+                       "by_status": {row["status"]: row["count"] for row in status_rows}},
+            "popular_dishes": [{"name": row["name"], "quantity": row["quantity"]} for row in popular],
+            "reservations": [{"status": row["status"], "count": row["count"], "guests": row["guests"]} for row in reservation_rows],
+            "note": "Order totals are recorded order values, not collected revenue."
+        }
+
+    @app.get("/observability/status")
+    def observability_status() -> dict[str, Any]:
+        return {
+            "local_metrics": True,
+            "langsmith_configured": bool(os.getenv("LANGSMITH_API_KEY")),
+            "langsmith_status": "optional; quota/authentication may restrict traces",
+            "embedding_retrieval": "unavailable",
+        }
 
     @app.get(
         "/reservations/configuration",

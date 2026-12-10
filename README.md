@@ -19,6 +19,9 @@ The project starts with reliable, deterministic restaurant operations and adds A
 - Conversational reservation drafts and approval through the checkpointed LangGraph
   workflow, alongside the existing menu/order assistant.
 - FastAPI, Streamlit, and a responsive Next.js customer/admin experience.
+- Deterministic food recommendations from the live menu, with synthetic demonstration metadata,
+  lexical ranking, budget/dietary filtering, and a customer recommendation page.
+- A local kitchen queue, operational analytics view, and observability status page.
 
 ## Roadmap
 
@@ -31,9 +34,10 @@ The agreed six-feature learning roadmap is:
 5. Intelligent admin dashboard.
 6. AI observability and evaluation.
 
-Only Feature 1 is implemented. Inventory, payments, feedback, and authenticated accounts
-are not replacement roadmap features; they remain possible supporting work outside this
-six-feature sequence.
+Feature 1 is complete. Feature 2 has a deterministic lexical/API/UI slice; local embeddings,
+multi-agent orchestration, and production observability remain intentionally limited learning
+extensions. Inventory, payments, feedback, and authenticated accounts are not replacement
+roadmap features.
 
 ## Technology stack
 
@@ -161,7 +165,8 @@ pytest -m ollama
 
 All prices are integer minor currency units (for example, `1450` displays as `₹14.50`). Set `DINEFLOW_DATABASE_PATH` to use a different local SQLite path.
 
-See [docs/intent.md](docs/intent.md), [docs/spec.md](docs/spec.md), and [docs/plan.md](docs/plan.md) for the current design.
+See [docs/intent.md](docs/intent.md), [docs/spec.md](docs/spec.md), [docs/plan.md](docs/plan.md),
+the [demo guide](docs/demo-guide.md), and [recommendation docs](docs/features/recommendations/).
 The reservation specification, implementation plan, and measured evaluation assets are in
 [`docs/features/reservations/`](docs/features/reservations/) and [`evaluations/`](evaluations/).
 
@@ -184,3 +189,41 @@ Feature 1, Intelligent Table Reservations, is implemented through the R7 documen
 and Git review milestone. Deterministic and graph tests are green, while browser
 acceptance is still manual/unverified and LangSmith verification is limited by the
 configured quota/credentials. See the [reservation evaluation report](docs/features/reservations/evaluation.md).
+
+## Final demo capability matrix
+
+| Feature | Status | Demonstration surface |
+| --- | --- | --- |
+| Intelligent table reservations | Implemented deterministic service and conversational approvals | `/reservations`, `/admin`, `/graph/chat` |
+| AI food recommendations | Implemented lexical retrieval and synthetic demo metadata | `/recommendations`, `POST /recommendations` |
+| Kitchen management | Lightweight order-state queue prototype | `/kitchen`, `/kitchen/orders` |
+| Multi-agent restaurant assistant | Lightweight LangGraph routing demonstration | `/developer`, `/graph/chat` |
+| Intelligent admin dashboard | Deterministic local aggregates prototype | `/admin`, `/analytics` |
+| AI observability and evaluation | Local status and evaluation assets; external tracing limited | `/observability`, `evaluations/` |
+
+Lexical retrieval is enabled; embeddings and hybrid retrieval are not enabled. Recommendation
+metadata is synthetic demonstration data and is not verified for allergy safety. The kitchen,
+analytics and observability pages are deliberately small learning interfaces. Administrative
+routes are local-development-only, authentication is not implemented, and the application is
+not production-ready.
+
+## Architecture
+
+```text
+Next.js / Streamlit / FastAPI
+            |
+ deterministic services (menu, orders, reservations, recommendations)
+            |
+ SQLite (canonical records, metadata, checkpoints)
+            |
+ optional LangChain menu tools + LangGraph routing/approval
+            |
+ optional Ollama and LangFlow; optional LangSmith tracing
+```
+
+The final measured reservation/recommendation evaluation remains documented in
+`docs/features/reservations/evaluation.md` and `docs/features/recommendations/`. The known
+results include deterministic evaluation 13/13, real-model evaluation 14/15, 93.3% real-model
+intent accuracy, 100% extraction accuracy, and mean real-model latency of 2702.5 ms. LangSmith
+tracing was blocked by HTTP 429 quota limits and dataset access by HTTP 401. Browser acceptance
+was not automated and remains unverified.

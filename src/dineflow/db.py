@@ -64,6 +64,32 @@ CREATE TABLE IF NOT EXISTS reservations (
     FOREIGN KEY (table_id) REFERENCES restaurant_tables(id)
 );
 
+CREATE TABLE IF NOT EXISTS menu_item_metadata (
+    menu_item_id INTEGER PRIMARY KEY,
+    ingredients_json TEXT NOT NULL DEFAULT '[]',
+    dietary_json TEXT NOT NULL DEFAULT '{"status":"unknown","values":[]}',
+    allergens_json TEXT NOT NULL DEFAULT '{"status":"unknown","values":[]}',
+    taste_tags_json TEXT NOT NULL DEFAULT '[]',
+    texture_tags_json TEXT NOT NULL DEFAULT '[]',
+    spice_level TEXT NOT NULL DEFAULT 'unknown' CHECK (spice_level IN ('unknown', 'mild', 'medium', 'hot')),
+    metadata_status TEXT NOT NULL DEFAULT 'unknown' CHECK (metadata_status IN ('verified', 'synthetic', 'unknown')),
+    provenance TEXT NOT NULL DEFAULT 'unknown' CHECK (provenance IN ('restaurant_verified', 'synthetic_demo', 'unknown')),
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (menu_item_id) REFERENCES menu_items(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS menu_item_pairings (
+    menu_item_id INTEGER NOT NULL,
+    paired_menu_item_id INTEGER NOT NULL,
+    relation TEXT NOT NULL CHECK (length(trim(relation)) > 0),
+    metadata_status TEXT NOT NULL DEFAULT 'unknown' CHECK (metadata_status IN ('verified', 'synthetic', 'unknown')),
+    provenance TEXT NOT NULL DEFAULT 'unknown' CHECK (provenance IN ('restaurant_verified', 'synthetic_demo', 'unknown')),
+    PRIMARY KEY (menu_item_id, paired_menu_item_id),
+    CHECK (menu_item_id <> paired_menu_item_id),
+    FOREIGN KEY (menu_item_id) REFERENCES menu_items(id) ON DELETE CASCADE,
+    FOREIGN KEY (paired_menu_item_id) REFERENCES menu_items(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS reservations_table_time_idx
     ON reservations (table_id, start_at, end_at, status);
 CREATE INDEX IF NOT EXISTS reservations_reference_idx ON reservations (reference);

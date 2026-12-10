@@ -16,3 +16,6 @@ export type Reservation = { reference: string; guest_name: string; party_size: n
 export type AdminReservation = Reservation & { guest_contact: string; created_at: string; updated_at: string };
 export type RestaurantTable = { id: number; name: string; capacity: number; is_active: boolean };
 export type ReservationConfiguration = { time_zone: string };
+export type Recommendation = { menu_item_id: number; name: string; description: string; price_minor: number; price: string; category: string; is_available: boolean; metadata: { provenance?: string; metadata_status?: string; dietary?: { status: string; values: string[] }; allergens?: { status: string; values: string[] }; taste_tags?: string[]; texture_tags?: string[]; spice_level?: string }; matched_preferences: string[]; score: number; score_breakdown: Record<string, number> };
+export type RecommendationResponse = { status: string; results: Recommendation[]; meal: Recommendation[]; meal_total_minor: number | null; message: string; constraints: Record<string, unknown> };
+export type AnalyticsResponse = { orders: { count: number; total_recorded_value_minor: number; average_order_value_minor: number; by_status: Record<string, number> }; popular_dishes: { name: string; quantity: number }[]; reservations: { status: string; count: number; guests: number }[]; note: string };

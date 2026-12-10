@@ -119,6 +119,17 @@ are supporting concerns, not replacements for this roadmap.
 
 ## Final evaluation-driven improvement cycle (complete)
 
+## Feature 2 — AI food recommendations (current slice)
+
+- F2.1 exploration and product decisions: complete.
+- F2.2 structured menu metadata and synthetic provenance: complete.
+- F2.3 deterministic lexical filtering, ranking and meal combinations: complete.
+- F2.4 API, customer UI, Streamlit compatibility and graph routing: complete as a learning slice.
+- F2.5 local embeddings: deferred; lexical retrieval remains the default and no model is bundled.
+
+Features 3–6 are represented by proportionate local learning slices (kitchen queue, graph
+supervision, deterministic analytics and local observability), not production infrastructure.
+
 - Diagnose failed experiment harness runs separately from deterministic application behavior.
 - Improve local menu-tool contracts, safe customer-facing fallback responses, and explicit-order graph extraction reliability.
 - Record LangFlow visual-editor changes separately from repository code and preserve all evaluation references.

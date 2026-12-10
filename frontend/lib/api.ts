@@ -1,4 +1,4 @@
-import type { AdminReservation, GraphResult, MenuItem, Order, Reservation, ReservationConfiguration, ReservationSlot, RestaurantTable } from "@/lib/types";
+import type { AdminReservation, AnalyticsResponse, GraphResult, MenuItem, Order, RecommendationResponse, Reservation, ReservationConfiguration, ReservationSlot, RestaurantTable } from "@/lib/types";
 
 const base = "/api/dineflow";
 
@@ -41,4 +41,10 @@ export const api = {
   adminReservations: (filters: { date?: string; status?: string } = {}) => request<AdminReservation[]>(adminReservationPath(filters)),
   restaurantTables: () => request<RestaurantTable[]>("/admin/restaurant-tables"),
   updateReservationStatus: (reference: string, status: string) => request<AdminReservation>(`/admin/reservations/${encodeURIComponent(reference)}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  recommendationCapabilities: () => request<{ retrieval_modes: string[]; embedding_available: boolean; metadata_status: string; warning: string }>("/recommendations/capabilities"),
+  recommendations: (payload: Record<string, unknown>) => request<RecommendationResponse>("/recommendations", { method: "POST", body: JSON.stringify(payload) }),
+  kitchenOrders: () => request<Order[]>("/kitchen/orders"),
+  kitchenStatus: (id: number, status: string) => request<Order>(`/kitchen/orders/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  analytics: () => request<AnalyticsResponse>("/admin/analytics"),
+  observabilityStatus: () => request<Record<string, unknown>>("/observability/status"),
 };
